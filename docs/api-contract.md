@@ -41,3 +41,11 @@ summary 包含 total_devices、online_devices、alert_count。
 ```
 
 Socket 與 HTTP 共用同一份設備狀態。Socket 不屬於 HTTP API。
+
+## v0.2 來源資訊（相容擴充）
+
+每個設備及上報紀錄可包含 source：kind（simulated/cwa）、station_id、station_name、county、town、dataset、observed_at、stale、measurement、simulation_speed。舊 Client 未提供時 source 為 null。
+
+真實雨量讀數是 rainfall_past_hour（mm，過去一小時累積）；模擬雨量仍是 rainfall_rate（mm/h）。兩者不可混用。
+資料時間以 source.observed_at 顯示觀測新鮮度；reported_at 仍表示設備上報，不表示官方觀測更新。
+Dashboard refresh_interval_seconds 改為 1。Socket 格式與 API 路徑保持原樣。

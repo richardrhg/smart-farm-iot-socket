@@ -15,9 +15,12 @@ RANGES = {
 }
 
 def validate_readings(kind, data):
-    if not isinstance(data, dict) or set(data) != set(RANGES[kind]):
+    fields = RANGES[kind]
+    if kind == 'rain' and isinstance(data, dict) and set(data) == {'rainfall_past_hour'}:
+        fields = {'rainfall_past_hour': (0, 500)}
+    if not isinstance(data, dict) or set(data) != set(fields):
         raise DomainError('INVALID_REQUEST', '感測欄位缺少或包含未知欄位')
-    for key, bounds in RANGES[kind].items():
+    for key, bounds in fields.items():
         value = data[key]
         if bounds is None:
             if type(value) is not bool:

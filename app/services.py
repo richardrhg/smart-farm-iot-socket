@@ -4,6 +4,8 @@ from copy import deepcopy
 from .config import DEVICES
 from .models import DomainError, validate_readings, validate_time
 from .store import Store
+from .schemas import Source
+from pydantic import ValidationError
 
 RULES = [
     ('soil_moisture', 'LOW_SOIL_MOISTURE', 30, 'lt', '土壤含水率低於模擬門檻'),
@@ -30,12 +32,26 @@ class Service:
             raise DomainError('FIELD_NOT_FOUND', '找不到指定農田', 404)
         readings = validate_readings(kind, message.get('data'))
         reported_at = validate_time(message.get('timestamp'))
+        source = None
+        if message.get('source') is not None:
+            try:
+                parsed = Source.model_validate(message['source'])
+                if parsed.kind == 'cwa':
+                    expected = 'O-A0001-001' if kind == 'weather' else 'O-A0002-001'
+                    if kind not in ('weather', 'rain') or not all([parsed.station_id, parsed.station_name,
+                        parsed.county, parsed.observed_at]) or parsed.observed_at.utcoffset() is None or parsed.dataset != expected:
+                        raise ValueError()
+                    if kind == 'rain' and 'rainfall_past_hour' not in readings:
+                        raise ValueError()
+                source = parsed.model_dump(mode='json', exclude_none=True)
+            except (ValidationError, ValueError, TypeError):
+                raise DomainError('INVALID_REQUEST', '資料來源欄位無效') from None
         now = self.clock()
         # Observe expiration before replacing old state so recurring alerts get a new start.
         self.device(device_id, now)
         record = dict(request_id=message['request_id'], field_id=self.settings.field_id,
                       device_id=device_id, reported_at=reported_at,
-                      received_at=now.isoformat(), readings=readings)
+                      received_at=now.isoformat(), readings=readings, source=source)
         self.store.latest[device_id] = record
         self.store.reports.appendleft(deepcopy(record))
         device, _ = self.device(device_id, now)
@@ -69,7 +85,7 @@ class Service:
             device_type=kind, status=state, reported_at=record['reported_at'] if record else None,
             received_at=record['received_at'] if record else None,
             readings=deepcopy(record['readings']) if record else None,
-            alert_codes=[a['code'] for a in active])
+            alert_codes=[a['code'] for a in active], source=deepcopy(record.get('source')) if record else None)
         return device, [dict(device_id=device_id, severity='warning', **a) for a in active]
 
     def dashboard(self):
@@ -80,7 +96,7 @@ class Service:
         # Latest report means the most recently accepted report, using server receipt order.
         latest = self.store.reports[0]['reported_at'] if self.store.reports else None
         return dict(field_id=self.settings.field_id, field_name=self.settings.field_name,
-            mode=self.settings.mode, refresh_interval_seconds=5,
+            mode=self.settings.mode, refresh_interval_seconds=1,
             offline_timeout_seconds=self.settings.offline_timeout, server_time=now.isoformat(),
             latest_report_at=latest, summary=dict(total_devices=len(devices),
             online_devices=sum(d['status'] == 'online' for d in devices), alert_count=len(alerts)),

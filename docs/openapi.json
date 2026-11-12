@@ -534,6 +534,9 @@
                 "$ref": "#/components/schemas/Rain"
               },
               {
+                "$ref": "#/components/schemas/ObservedRain"
+              },
+              {
                 "$ref": "#/components/schemas/Irrigation"
               },
               {
@@ -554,6 +557,16 @@
             },
             "type": "array",
             "title": "Alert Codes"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Source"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -687,6 +700,22 @@
         ],
         "title": "Irrigation"
       },
+      "ObservedRain": {
+        "properties": {
+          "rainfall_past_hour": {
+            "type": "number",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Rainfall Past Hour",
+            "description": "過去一小時累積雨量 mm，不是即時降雨強度"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rainfall_past_hour"
+        ],
+        "title": "ObservedRain"
+      },
       "Rain": {
         "properties": {
           "rainfall_rate": {
@@ -738,10 +767,23 @@
                 "$ref": "#/components/schemas/Rain"
               },
               {
+                "$ref": "#/components/schemas/ObservedRain"
+              },
+              {
                 "$ref": "#/components/schemas/Irrigation"
               }
             ],
             "title": "Readings"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Source"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -792,6 +834,132 @@
           "soil_temperature"
         ],
         "title": "Soil"
+      },
+      "Source": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "simulated",
+              "cwa"
+            ],
+            "title": "Kind"
+          },
+          "station_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station Id"
+          },
+          "station_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station Name"
+          },
+          "county": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "County"
+          },
+          "town": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Town"
+          },
+          "dataset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "O-A0001-001",
+                  "O-A0002-001"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          },
+          "measurement": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "weather",
+                  "past_hour_precipitation"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measurement"
+          },
+          "simulation_speed": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 3600.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Speed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "Source"
       },
       "Success_Alerts_": {
         "properties": {

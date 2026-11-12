@@ -20,7 +20,7 @@ Client EC2（Docker A、B）→ TCP 5050 → Server EC2（Socket Server → 共�
 - Server：上報驗證、最新讀數、警示、在線判定、HTTP 查詢。
 - 資料存在記憶體，重啟清除，最近上報紀錄最多保留 100 筆。
 - AWS IoT Core、MQTT、DynamoDB、歷史曲線與遠端控制留到期末。
-- 模擬讀數尚未實作雨量/土壤連動與水位逐步下降。
+- 模擬讀數已加入連續土壤與水位變化；土壤/灌溉為課堂近似模型，不代表實際農業預測。
 
 ## 後端目錄（Backend 分支）
 
@@ -86,7 +86,7 @@ python -m clients.sim_client --host 127.0.0.1 --invalid
 - `GET_STATUS`：查詢指定設備讀數、時間、在線與警示狀態。
 - TCP 使用 UTF-8、每行一筆 JSON，處理分段及多筆合併到達。
 - `--once` 上報一輪；`--interval 60` 改為每分鐘上報。
-- Demo 每 5 秒上報，20 秒未有效上報後離線；正常模式需設定 Server `MODE=normal`，離線門檻為 180 秒。
+- Demo 預設每 1 秒上報，20 秒未有效上報後離線；正常模式需設定 Server `MODE=normal`，離線門檻為 180 秒。
 - 跨 EC2 時 host 改為 Server EC2 私有 IP。
 
 ## HTTP API
@@ -112,7 +112,7 @@ python -m clients.sim_client --host 127.0.0.1 --invalid
 - 頂部：農田名稱、在線設備數、警示數、最後更新時間。
 - 四類卡片：土壤含水率/溫度、氣溫/濕度、雨量、水位/幫浦/流量。
 - 顯示設備編號、online/offline/never_reported 與上報時間。
-- 每 5 秒呼叫 dashboard，避免請求重疊；提供手動重新整理。
+- 依 dashboard 的 refresh_interval_seconds（目前 1 秒）呼叫 dashboard，避免請求重疊；提供手動重新整理。
 - 顯示載入、錯誤、尚無資料；null 不當成 0。
 - 離線保留最後讀數並標示過期。
 - 最近紀錄為選做，不表示已完成永久歷史儲存。
@@ -147,7 +147,39 @@ pip install -r requirements-dev.lock
 python -m pytest tests -q
 ```
 
-15 項測試涵蓋 HTTP、Socket/API 一致性、警示、離線恢復、錯誤不污染資料、TCP 分段/合併、無效 UTF-8、過大訊息、並行 Client、紀錄上限與模擬指令。
+25 項測試涵蓋 HTTP、Socket/API 一致性、警示、離線恢復、錯誤不污染資料、TCP 分段/合併、無效 UTF-8、過大訊息、並行 Client、紀錄上限與模擬指令。
 測試需要允許 localhost TCP 連線。Docker 與 EC2 需另行驗證。
 
 後端開發規劃見 [docs/backend-plan.md](docs/backend-plan.md)。
+
+## 雲林縣真實天氣與每秒上報
+
+1. 在專案根目錄 `.env` 設定以下內容；`.env` 已被 Git 忽略，請勿提交授權碼。
+
+```dotenv
+CWA_API_KEY=你的氣象署授權碼
+CWA_COUNTY=雲林縣
+CWA_STATION_ID=
+CWA_REFRESH_SECONDS=600
+REPORT_INTERVAL=1
+```
+
+2. 在兩個終端機分別執行：
+
+```sh
+python -m clients.sim_client --client a --source cwa --interval 1
+python -m clients.sim_client --client b --source cwa --interval 1
+```
+
+只提供縣市時，自動選擇該縣市具有同站有效氣溫、濕度及雨量的測站，依測站代碼排序，選定後固定；不是全縣平均，也不保證是農田最近測站。API 的 `source` 顯示實際站名、鄉鎮與測站代碼，可再用 CWA_STATION_ID 固定選站。
+
+- 氣溫/濕度：氣象署 O-A0001-001。
+- 雨量：O-A0002-001，讀數為 `rainfall_past_hour`（過去一小時累積 mm），不沿用模擬的 `rainfall_rate`（mm/h）。前端需顯示不同標籤，不能用它判斷此刻是否下雨。
+- `reported_at` 是 Client 上報時間；`source.observed_at` 才是官方觀測時間。每秒重送快取不代表官方每秒有新觀測。
+- 每個 Client 背景每 600 秒擷取兩個官方資料集；Socket 每秒傳送，不每秒打外部 API。
+- 異常值/缺值不當成 0；快取遇錯標示 stale。超過 30 分鐘未成功擷取、或觀測本身超過 30 分鐘，停止氣象/雨量上報，讓 Server 後續顯示離線；不假造真實資料。
+- 土壤與灌溉永遠標示 simulated。預設模擬加速 60 倍，`--simulation-speed 1` 使用實際秒數。水箱採 500 L，流量影響水位；低含水率開泵、含水率回升或低水位關泵。
+- 土壤用過去一小時雨量推估平均入滲，屬近似模型。兩個 Client 的虛擬農田狀態獨立，不代表 Client B 的真實幫浦控制回傳給 Client A。
+- 沒有授權碼時，可用 `--source simulated --interval 1` 明確啟動純模擬模式。使用 cwa 模式而未設定 key 會停止並提示，不自動以亂數冒充。
+
+官方參考：[氣象觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0001-001)、[雨量觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0002-001)、[API 文件](https://opendata.cwa.gov.tw/dist/opendata-swagger.html)。

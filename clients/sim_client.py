@@ -1,47 +1,75 @@
 """Standard-library TCP simulator and status/error demonstration tool."""
 import argparse
 import json
-import random
+import math
+import os
+from .cwa import CWAProvider, WeatherUnavailable, load_env
+from .simulation import FarmSimulation
 import socket
 import time
 import uuid
 from datetime import datetime, timezone
 
-def readings(device):
-    if device == 'soil-01':
-        return dict(soil_moisture=round(random.uniform(15, 70), 1), soil_temperature=26)
-    if device == 'weather-01':
-        return dict(air_temperature=round(random.uniform(28, 38), 1), relative_humidity=65)
-    if device == 'rain-01':
-        return dict(rainfall_rate=random.choice([0, 0, 2.5]))
-    return dict(tank_level=75, pump_on=True, flow_rate=5.2)
-
 def main():
+    load_env()
     parser = argparse.ArgumentParser()
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=5050)
     parser.add_argument('--client', choices=['a', 'b'], default='a')
     parser.add_argument('--field', default='field-01')
-    parser.add_argument('--interval', type=float, default=5)
+    parser.add_argument('--interval', type=float, default=float(os.getenv('REPORT_INTERVAL', '1')))
     parser.add_argument('--status', metavar='DEVICE_ID')
     parser.add_argument('--invalid', action='store_true', help='Send one invalid soil reading')
     parser.add_argument('--once', action='store_true')
+    parser.add_argument('--source', choices=['simulated', 'cwa'], default='simulated')
+    parser.add_argument('--simulation-speed', type=float, default=60, help='Simulated seconds per real second')
     args = parser.parse_args()
-    if args.interval <= 0:
+    if not math.isfinite(args.interval) or args.interval <= 0:
         parser.error('--interval must be positive')
+    if not math.isfinite(args.simulation_speed) or not 0 < args.simulation_speed <= 3600:
+        parser.error('--simulation-speed must be in (0, 3600]')
+    simulator = FarmSimulation(speed=args.simulation_speed)
+    provider = None
+    if args.source == 'cwa':
+        try:
+            provider = CWAProvider(os.getenv('CWA_API_KEY', ''), os.getenv('CWA_COUNTY', '雲林縣'),
+                os.getenv('CWA_STATION_ID', ''), float(os.getenv('CWA_REFRESH_SECONDS', '600')))
+        except (WeatherUnavailable, ValueError) as exc:
+            parser.error(str(exc))
+        provider.start()
+    print(f'Source={args.source}; report interval={args.interval}s; soil/irrigation simulation speed={args.simulation_speed}x', flush=True)
     while True:
         try:
             with socket.create_connection((args.host, args.port), timeout=10) as sock:
                 with sock.makefile('rb') as stream:
                     while True:
+                        cycle_start = time.monotonic()
+                        observation = provider.snapshot() if provider else None
+                        batch = simulator.step(observation)
+                        if observation:
+                            batch['weather-01'] = observation['weather']
+                            batch['rain-01'] = observation['rain']
+                        if provider and not observation:
+                            print('CWA waiting/unavailable: real weather/rain reports paused; simulated soil/irrigation continue', flush=True)
                         devices = [args.status] if args.status else (['soil-01'] if args.invalid else
                                    (['soil-01', 'weather-01'] if args.client == 'a' else ['rain-01', 'irrigation-01']))
                         for device in devices:
+                            if provider and not observation and device in ('weather-01', 'rain-01') and not args.status:
+                                continue
                             msg = dict(request_id=str(uuid.uuid4()), action='GET_STATUS' if args.status else 'REPORT_DATA', device_id=device)
                             if not args.status:
-                                data = readings(device)
+                                data = dict(batch[device])
                                 if args.invalid:
                                     data['soil_moisture'] = 150
+                                source = dict(kind='simulated', simulation_speed=args.simulation_speed)
+                                if provider and observation and device in ('weather-01', 'rain-01'):
+                                    is_weather = device == 'weather-01'
+                                    source = dict(kind='cwa', station_id=observation['station_id'],
+                                        station_name=observation['station_name'], county=observation['county'], town=observation['town'],
+                                        dataset='O-A0001-001' if is_weather else 'O-A0002-001',
+                                        observed_at=observation['weather_observed_at' if is_weather else 'rain_observed_at'],
+                                        stale=observation['stale'], measurement='weather' if is_weather else 'past_hour_precipitation')
+                                msg['source'] = source
                                 msg.update(field_id=args.field, timestamp=datetime.now(timezone.utc).isoformat(), data=data)
                             print('SEND', json.dumps(msg, ensure_ascii=False), flush=True)
                             sock.sendall((json.dumps(msg) + '\n').encode())
@@ -51,7 +79,7 @@ def main():
                             print('RECV', reply.decode().strip(), flush=True)
                         if args.once or args.status or args.invalid:
                             return
-                        time.sleep(args.interval)
+                        time.sleep(max(0, args.interval - (time.monotonic() - cycle_start)))
         except (OSError, ConnectionError) as exc:
             if args.once or args.status or args.invalid:
                 raise SystemExit(str(exc)) from exc
