@@ -37,7 +37,7 @@ class Service:
             try:
                 parsed = Source.model_validate(message['source'])
                 if parsed.kind == 'cwa':
-                    expected = 'O-A0001-001' if kind == 'weather' else 'O-A0002-001'
+                    expected = 'O-A0003-001' if kind == 'weather' else 'O-A0002-001'
                     if kind not in ('weather', 'rain') or not all([parsed.station_id, parsed.station_name,
                         parsed.county, parsed.observed_at]) or parsed.observed_at.utcoffset() is None or parsed.dataset != expected:
                         raise ValueError()

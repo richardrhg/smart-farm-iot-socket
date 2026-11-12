@@ -27,7 +27,7 @@ class Source(BaseModel):
     station_name: str | None = Field(default=None, max_length=100)
     county: str | None = Field(default=None, max_length=40)
     town: str | None = Field(default=None, max_length=40)
-    dataset: Literal['O-A0001-001', 'O-A0002-001'] | None = None
+    dataset: Literal['O-A0003-001', 'O-A0002-001'] | None = None
     observed_at: datetime | None = None
     stale: bool = False
     measurement: Literal['weather', 'past_hour_precipitation'] | None = None

@@ -147,7 +147,7 @@ pip install -r requirements-dev.lock
 python -m pytest tests -q
 ```
 
-25 項測試涵蓋 HTTP、Socket/API 一致性、警示、離線恢復、錯誤不污染資料、TCP 分段/合併、無效 UTF-8、過大訊息、並行 Client、紀錄上限與模擬指令。
+26 項測試涵蓋 HTTP、Socket/API 一致性、警示、離線恢復、錯誤不污染資料、TCP 分段/合併、無效 UTF-8、過大訊息、並行 Client、紀錄上限與模擬指令。
 測試需要允許 localhost TCP 連線。Docker 與 EC2 需另行驗證。
 
 後端開發規劃見 [docs/backend-plan.md](docs/backend-plan.md)。
@@ -171,9 +171,9 @@ python -m clients.sim_client --client a --source cwa --interval 1
 python -m clients.sim_client --client b --source cwa --interval 1
 ```
 
-只提供縣市時，自動選擇該縣市具有同站有效氣溫、濕度及雨量的測站，依測站代碼排序，選定後固定；不是全縣平均，也不保證是農田最近測站。API 的 `source` 顯示實際站名、鄉鎮與測站代碼，可再用 CWA_STATION_ID 固定選站。
+只提供縣市時，自動選擇該縣市具有同站有效氣溫、濕度及雨量的測站，優先選擇氣象及雨量都在 30 分鐘內且觀測較新的站，同時間依測站代碼排序，選定後固定；不是全縣平均，也不保證是農田最近測站。API 的 `source` 顯示實際站名、鄉鎮與測站代碼，可再用 CWA_STATION_ID 固定選站。
 
-- 氣溫/濕度：氣象署 O-A0001-001。
+- 氣溫/濕度：氣象署 O-A0003-001。
 - 雨量：O-A0002-001，讀數為 `rainfall_past_hour`（過去一小時累積 mm），不沿用模擬的 `rainfall_rate`（mm/h）。前端需顯示不同標籤，不能用它判斷此刻是否下雨。
 - `reported_at` 是 Client 上報時間；`source.observed_at` 才是官方觀測時間。每秒重送快取不代表官方每秒有新觀測。
 - 每個 Client 背景每 600 秒擷取兩個官方資料集；Socket 每秒傳送，不每秒打外部 API。
@@ -182,4 +182,4 @@ python -m clients.sim_client --client b --source cwa --interval 1
 - 土壤用過去一小時雨量推估平均入滲，屬近似模型。兩個 Client 的虛擬農田狀態獨立，不代表 Client B 的真實幫浦控制回傳給 Client A。
 - 沒有授權碼時，可用 `--source simulated --interval 1` 明確啟動純模擬模式。使用 cwa 模式而未設定 key 會停止並提示，不自動以亂數冒充。
 
-官方參考：[氣象觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0001-001)、[雨量觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0002-001)、[API 文件](https://opendata.cwa.gov.tw/dist/opendata-swagger.html)。
+官方參考：[氣象觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0003-001)、[雨量觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0002-001)、[API 文件](https://opendata.cwa.gov.tw/dist/opendata-swagger.html)。

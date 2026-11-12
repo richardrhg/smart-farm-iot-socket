@@ -43,7 +43,7 @@ def test_cache_and_sanitized_failure():
     calls=[]
     def fetch(dataset):
         calls.append(dataset)
-        return w if dataset=='O-A0001-001' else r
+        return w if dataset=='O-A0003-001' else r
     p=CWAProvider('fake-secret',fetcher=fetch)
     p.refresh()
     assert len(calls)==2
@@ -64,7 +64,7 @@ def test_old_observations_rejected():
     w,r=fixture_payloads()
     for payload in [w,r]:
         payload['records']['Station'][0]['ObsTime']['DateTime']='2020-01-01T00:00:00+08:00'
-    p=CWAProvider('fake',fetcher=lambda d:w if d=='O-A0001-001' else r)
+    p=CWAProvider('fake',fetcher=lambda d:w if d=='O-A0003-001' else r)
     p.refresh()
     assert p.snapshot() is None
 
@@ -104,3 +104,16 @@ def test_observed_rain_source_roundtrip():
     msg['source']['CWA_API_KEY']='fake-secret'
     with pytest.raises(DomainError):
         s.dispatch(msg)
+
+
+def test_station_selection_skips_stale_weather():
+    from copy import deepcopy
+    w,r=fixture_payloads()
+    old=deepcopy(w['records']['Station'][0])
+    old['StationId']='AAA_OLD'
+    old['ObsTime']['DateTime']='2020-01-01T00:00:00+08:00'
+    old_rain=deepcopy(r['records']['Station'][0])
+    old_rain['StationId']='AAA_OLD'
+    w['records']['Station'].insert(0,old)
+    r['records']['Station'].insert(0,old_rain)
+    assert select_observations(w,r,'雲林縣')['station_id']=='TEST01'

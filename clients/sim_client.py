@@ -66,7 +66,7 @@ def main():
                                     is_weather = device == 'weather-01'
                                     source = dict(kind='cwa', station_id=observation['station_id'],
                                         station_name=observation['station_name'], county=observation['county'], town=observation['town'],
-                                        dataset='O-A0001-001' if is_weather else 'O-A0002-001',
+                                        dataset='O-A0003-001' if is_weather else 'O-A0002-001',
                                         observed_at=observation['weather_observed_at' if is_weather else 'rain_observed_at'],
                                         stale=observation['stale'], measurement='weather' if is_weather else 'past_hour_precipitation')
                                 msg['source'] = source

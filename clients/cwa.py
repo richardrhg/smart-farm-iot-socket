@@ -41,7 +41,9 @@ def observed_time(station):
 def select_observations(weather, rain, county, station_id=''):
     """Use the same registered station for weather and rainfall; never mix towns."""
     rains = {s['StationId']: s for s in rain['records']['Station']}
-    candidates = sorted(weather['records']['Station'], key=lambda s: s['StationId'])
+    candidates = weather['records']['Station']
+    valid = []
+    now = datetime.now(timezone.utc)
     for s in candidates:
         try:
             geo = s['GeoInfo']
@@ -60,9 +62,14 @@ def select_observations(weather, rain, county, station_id=''):
                 'county': county, 'town': geo.get('TownName', ''),
                 'weather_observed_at': observed_time(s), 'rain_observed_at': observed_time(r),
             }
-            return result
+            times = [datetime.fromisoformat(result[k]) for k in ('weather_observed_at', 'rain_observed_at')]
+            if any(not -300 <= (now - dt).total_seconds() <= 1800 for dt in times):
+                continue
+            valid.append((min(times), sid, result))
         except (KeyError, TypeError, ValueError):
             continue
+    if valid:
+        return sorted(valid, key=lambda item: (-item[0].timestamp(), item[1]))[0][2]
     raise WeatherUnavailable('找不到同一測站的有效氣溫、濕度與過去一小時雨量；可指定其他雲林測站')
 
 class CWAProvider:
@@ -93,7 +100,7 @@ class CWAProvider:
 
     def refresh(self):
         try:
-            weather = self.fetcher('O-A0001-001')
+            weather = self.fetcher('O-A0003-001')
             rain = self.fetcher('O-A0002-001')
             data = select_observations(weather, rain, self.county, self.station_id)
             with self.lock:
