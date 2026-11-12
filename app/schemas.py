@@ -31,6 +31,9 @@ class Source(BaseModel):
     observed_at: datetime | None = None
     stale: bool = False
     measurement: Literal['weather', 'past_hour_precipitation'] | None = None
+    sampled_at: datetime | None = None
+    sample_interval_seconds: int | None = Field(default=None, ge=1)
+    basis: Literal['government_weather', 'simulated_weather'] | None = None
     simulation_speed: float | None = Field(default=None, gt=0, le=3600)
 
 class Device(BaseModel):

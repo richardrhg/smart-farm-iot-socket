@@ -117,3 +117,40 @@ def test_station_selection_skips_stale_weather():
     w['records']['Station'].insert(0,old)
     r['records']['Station'].insert(0,old_rain)
     assert select_observations(w,r,'雲林縣')['station_id']=='TEST01'
+
+
+def test_sample_hold_freezes_all_readings_and_refreshes_with_capture():
+    from clients.simulation import SampleHold
+    now=[0.0]
+    sim=FarmSimulation(speed=1,clock=lambda:now[0])
+    hold=SampleHold(clock=lambda:now[0],simulator=sim)
+    w,r=fixture_payloads()
+    observation=select_observations(w,r,'雲林縣')
+    observation['generation']=1
+    first=hold.sample(observation)
+    assert first['soil-01']['soil_temperature']==25.3
+    sampled_at=hold.sampled_at
+    for second in [1,10,100,599]:
+        now[0]=second
+        assert hold.sample(observation)==first
+        assert hold.sampled_at==sampled_at
+    now[0]=600
+    observation['generation']=2
+    observation['weather']['air_temperature']=30
+    updated=hold.sample(observation)
+    assert updated['soil-01']['soil_temperature']==28
+    assert updated['weather-01']['air_temperature']==30
+    # Caller cannot mutate held readings.
+    updated['soil-01']['soil_temperature']=-10
+    assert hold.sample(observation)['soil-01']['soil_temperature']==28
+
+
+def test_simulated_only_capture_is_every_600_seconds():
+    from clients.simulation import SampleHold
+    now=[0.0]
+    hold=SampleHold(clock=lambda:now[0])
+    first=hold.sample()
+    now[0]=599
+    assert hold.sample()==first
+    now[0]=600
+    assert hold.sample()!=first

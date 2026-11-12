@@ -4,7 +4,7 @@ import json
 import math
 import os
 from .cwa import CWAProvider, WeatherUnavailable, load_env
-from .simulation import FarmSimulation
+from .simulation import FarmSimulation, SampleHold
 import socket
 import time
 import uuid
@@ -22,22 +22,23 @@ def main():
     parser.add_argument('--invalid', action='store_true', help='Send one invalid soil reading')
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--source', choices=['simulated', 'cwa'], default='simulated')
-    parser.add_argument('--simulation-speed', type=float, default=60, help='Simulated seconds per real second')
+    parser.add_argument('--simulation-speed', type=float, default=1, help='Simulated seconds per real second')
     args = parser.parse_args()
     if not math.isfinite(args.interval) or args.interval <= 0:
         parser.error('--interval must be positive')
     if not math.isfinite(args.simulation_speed) or not 0 < args.simulation_speed <= 3600:
         parser.error('--simulation-speed must be in (0, 3600]')
     simulator = FarmSimulation(speed=args.simulation_speed)
+    held = SampleHold(interval=600, simulator=simulator)
     provider = None
     if args.source == 'cwa':
         try:
             provider = CWAProvider(os.getenv('CWA_API_KEY', ''), os.getenv('CWA_COUNTY', '雲林縣'),
-                os.getenv('CWA_STATION_ID', ''), float(os.getenv('CWA_REFRESH_SECONDS', '600')))
+                os.getenv('CWA_STATION_ID', ''), 600)
         except (WeatherUnavailable, ValueError) as exc:
             parser.error(str(exc))
         provider.start()
-    print(f'Source={args.source}; report interval={args.interval}s; soil/irrigation simulation speed={args.simulation_speed}x', flush=True)
+    print(f'Source={args.source}; report interval={args.interval}s; soil/irrigation sample hold=600s; simulation speed={args.simulation_speed}x', flush=True)
     while True:
         try:
             with socket.create_connection((args.host, args.port), timeout=10) as sock:
@@ -45,12 +46,11 @@ def main():
                     while True:
                         cycle_start = time.monotonic()
                         observation = provider.snapshot() if provider else None
-                        batch = simulator.step(observation)
-                        if observation:
-                            batch['weather-01'] = observation['weather']
-                            batch['rain-01'] = observation['rain']
-                        if provider and not observation:
-                            print('CWA waiting/unavailable: real weather/rain reports paused; simulated soil/irrigation continue', flush=True)
+                        if provider and not observation and not args.status:
+                            print('Waiting for valid CWA observations; no new readings generated', flush=True)
+                            time.sleep(args.interval)
+                            continue
+                        batch = held.sample(observation)
                         devices = [args.status] if args.status else (['soil-01'] if args.invalid else
                                    (['soil-01', 'weather-01'] if args.client == 'a' else ['rain-01', 'irrigation-01']))
                         for device in devices:
@@ -61,10 +61,16 @@ def main():
                                 data = dict(batch[device])
                                 if args.invalid:
                                     data['soil_moisture'] = 150
-                                source = dict(kind='simulated', simulation_speed=args.simulation_speed)
+                                source = dict(kind='simulated', simulation_speed=args.simulation_speed,
+                                    sampled_at=held.sampled_at, sample_interval_seconds=600,
+                                    basis='government_weather' if observation else 'simulated_weather')
+                                if observation and device == 'soil-01':
+                                    source.update(station_id=observation['station_id'], station_name=observation['station_name'],
+                                        county=observation['county'], town=observation['town'],
+                                        observed_at=observation['weather_observed_at'], stale=observation['stale'])
                                 if provider and observation and device in ('weather-01', 'rain-01'):
                                     is_weather = device == 'weather-01'
-                                    source = dict(kind='cwa', station_id=observation['station_id'],
+                                    source = dict(kind='cwa', sampled_at=held.sampled_at, sample_interval_seconds=600, station_id=observation['station_id'],
                                         station_name=observation['station_name'], county=observation['county'], town=observation['town'],
                                         dataset='O-A0003-001' if is_weather else 'O-A0002-001',
                                         observed_at=observation['weather_observed_at' if is_weather else 'rain_observed_at'],

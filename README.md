@@ -20,7 +20,7 @@ Client EC2（Docker A、B）→ TCP 5050 → Server EC2（Socket Server → 共�
 - Server：上報驗證、最新讀數、警示、在線判定、HTTP 查詢。
 - 資料存在記憶體，重啟清除，最近上報紀錄最多保留 100 筆。
 - AWS IoT Core、MQTT、DynamoDB、歷史曲線與遠端控制留到期末。
-- 模擬讀數已加入連續土壤與水位變化；土壤/灌溉為課堂近似模型，不代表實際農業預測。
+- 模擬讀數已加入連續土壤與水位變化；土壤/灌溉為每 10 分鐘取樣一次的課堂近似模型，不代表實際農業預測。
 
 ## 後端目錄（Backend 分支）
 
@@ -147,7 +147,7 @@ pip install -r requirements-dev.lock
 python -m pytest tests -q
 ```
 
-26 項測試涵蓋 HTTP、Socket/API 一致性、警示、離線恢復、錯誤不污染資料、TCP 分段/合併、無效 UTF-8、過大訊息、並行 Client、紀錄上限與模擬指令。
+28 項測試涵蓋 HTTP、Socket/API 一致性、警示、離線恢復、錯誤不污染資料、TCP 分段/合併、無效 UTF-8、過大訊息、並行 Client、紀錄上限與模擬指令。
 測試需要允許 localhost TCP 連線。Docker 與 EC2 需另行驗證。
 
 後端開發規劃見 [docs/backend-plan.md](docs/backend-plan.md)。
@@ -178,8 +178,19 @@ python -m clients.sim_client --client b --source cwa --interval 1
 - `reported_at` 是 Client 上報時間；`source.observed_at` 才是官方觀測時間。每秒重送快取不代表官方每秒有新觀測。
 - 每個 Client 背景每 600 秒擷取兩個官方資料集；Socket 每秒傳送，不每秒打外部 API。
 - 異常值/缺值不當成 0；快取遇錯標示 stale。超過 30 分鐘未成功擷取、或觀測本身超過 30 分鐘，停止氣象/雨量上報，讓 Server 後續顯示離線；不假造真實資料。
-- 土壤與灌溉永遠標示 simulated。預設模擬加速 60 倍，`--simulation-speed 1` 使用實際秒數。水箱採 500 L，流量影響水位；低含水率開泵、含水率回升或低水位關泵。
+- 土壤與灌溉永遠標示 simulated。預設依實際時間計算，每次擷取才更新模擬值（1 倍），`--simulation-speed 1` 使用實際秒數。水箱採 500 L，流量影響水位；低含水率開泵、含水率回升或低水位關泵。
 - 土壤用過去一小時雨量推估平均入滲，屬近似模型。兩個 Client 的虛擬農田狀態獨立，不代表 Client B 的真實幫浦控制回傳給 Client A。
 - 沒有授權碼時，可用 `--source simulated --interval 1` 明確啟動純模擬模式。使用 cwa 模式而未設定 key 會停止並提示，不自動以亂數冒充。
 
 官方參考：[氣象觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0003-001)、[雨量觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0002-001)、[API 文件](https://opendata.cwa.gov.tw/dist/opendata-swagger.html)。
+
+## 固定十分鐘取樣模式（目前預設）
+
+- 啟動後取得有效政府觀測，產生一組四類設備讀數。
+- 每 600 秒擷取政府資料並重新產生一組農田讀數；期間每 1 秒重送相同感測值。
+- 土壤溫度以「測站氣溫減 2°C」作為教學假設，不是土壤實測或經校準的農業模型。source.kind 仍為 simulated，basis 為 government_weather。
+- 土壤含水率、水位、幫浦及流量也固定到下一次取樣才更新，不再逐秒變化。這是定期取樣模擬，不能宣稱為連續即時感測。
+- 每秒的 request_id、reported_at、received_at 會更新；source.sampled_at 在同一次取樣期間不變，sample_interval_seconds 為 600。
+- 政府原始觀測時間仍是 source.observed_at；政府新發布的數值也可能與上一筆相同。
+- CWA 模式固定 600 秒，忽略 CWA_REFRESH_SECONDS 的其他值；初次或失效時等待有效政府資料，不產生假政府讀數。
+- 純模擬模式也每 600 秒才重算一次。資料庫未啟用，目前最近 100 筆紀錄會含重送的資料。

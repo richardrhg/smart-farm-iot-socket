@@ -14,7 +14,7 @@ class FarmSimulation:
 
     def step(self, observation=None):
         now = self.clock()
-        dt = max(0, min(now - self.last, 30)) * self.speed
+        dt = max(0, min(now - self.last, 600)) * self.speed
         self.last = now
         self.elapsed += dt
         if observation:
@@ -44,3 +44,32 @@ class FarmSimulation:
             'rain-01': dict(rainfall_rate=round(self.rain, 2)),
             'irrigation-01': dict(tank_level=round(self.tank, 2), pump_on=self.pump, flow_rate=round(self.flow, 2)),
         }
+
+
+class SampleHold:
+    """One sample per ten-minute capture, repeated unchanged between captures."""
+    def __init__(self, interval=600, clock=time.monotonic, simulator=None):
+        self.clock, self.interval = clock, interval
+        self.simulator = simulator or FarmSimulation(speed=1, clock=clock)
+        self.batch = None
+        self.sampled_at = None
+        self.last = None
+        self.generation = None
+
+    def sample(self, observation=None):
+        from copy import deepcopy
+        from datetime import datetime, timezone
+        now = self.clock()
+        generation = observation.get('generation') if observation else None
+        if self.batch is None or (
+            observation is not None and generation != self.generation
+        ) or (observation is None and now - self.last >= self.interval):
+            batch = self.simulator.step(observation)
+            if observation:
+                batch['weather-01'] = dict(observation['weather'])
+                batch['rain-01'] = dict(observation['rain'])
+                # Explicit classroom estimate, not a soil measurement or calibrated model.
+                batch['soil-01']['soil_temperature'] = round(observation['weather']['air_temperature'] - 2, 2)
+            self.batch, self.last, self.generation = batch, now, generation
+            self.sampled_at = datetime.now(timezone.utc).isoformat()
+        return deepcopy(self.batch)

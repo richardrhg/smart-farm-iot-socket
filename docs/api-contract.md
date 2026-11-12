@@ -49,3 +49,7 @@ Socket 與 HTTP 共用同一份設備狀態。Socket 不屬於 HTTP API。
 真實雨量讀數是 rainfall_past_hour（mm，過去一小時累積）；模擬雨量仍是 rainfall_rate（mm/h）。兩者不可混用。
 資料時間以 source.observed_at 顯示觀測新鮮度；reported_at 仍表示設備上報，不表示官方觀測更新。
 Dashboard refresh_interval_seconds 改為 1。Socket 格式與 API 路徑保持原樣。
+
+## 十分鐘固定取樣
+
+source 新增 sampled_at（產生本組讀數的時間）、sample_interval_seconds（600）、basis（government_weather/simulated_weather）。政府觀測仍使用 observed_at；上報仍使用 reported_at。所有感測值在兩次取樣間固定，每秒重送。土壤溫度以氣溫減 2°C 推估，來源明確標記 simulated。

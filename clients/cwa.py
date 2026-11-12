@@ -82,6 +82,7 @@ class CWAProvider:
         self.refresh_seconds = refresh_seconds
         self.fetcher = fetcher or self._fetch
         self.lock = threading.Lock()
+        self.generation = 0
         self.data = None
         self.last_error = None
         self.success_time = None
@@ -106,6 +107,8 @@ class CWAProvider:
             with self.lock:
                 # Lock station after first valid pair to avoid switching farm location.
                 self.station_id = data['station_id']
+                self.generation += 1
+                data['generation'] = self.generation
                 self.data, self.success_time, self.last_error = data, time.monotonic(), None
         except Exception:
             with self.lock:
@@ -114,8 +117,9 @@ class CWAProvider:
     def start(self):
         def run():
             while not self.stop_event.is_set():
+                started = time.monotonic()
                 self.refresh()
-                self.stop_event.wait(self.refresh_seconds)
+                self.stop_event.wait(max(0, self.refresh_seconds - (time.monotonic() - started)))
         self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
 
