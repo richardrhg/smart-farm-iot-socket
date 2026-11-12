@@ -20,4 +20,4 @@ Client EC2（Docker A、B）→ TCP 5050 → Server EC2（Socket Server → 共�
 
 ## 完成狀態
 
-目前為專案初始化與規格規劃，尚未完成資料通訊、API 或 EC2 部署。
+Backend 分支已實作 Python HTTP API、TCP 上報/查詢、模擬 Client 與測試。啟動方式見 `backend/README.md`。Docker 設定已提供，尚未驗證容器建置與 EC2 部署。

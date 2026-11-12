@@ -1,0 +1,13 @@
+services:
+  server:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8000:8000"
+      - "5050:5050"
+    environment:
+      MODE: ${MODE:-demo}
+      SOCKET_PORT: "5050"
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    restart: unless-stopped

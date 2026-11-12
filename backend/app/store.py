@@ -1,4 +1,8 @@
-"""單一共用記憶體狀態與最近上報紀錄。
+"""One in-process store shared by HTTP and TCP on one event loop."""
+from collections import deque
 
-初始化骨架，待實作。
-"""
+class Store:
+    def __init__(self):
+        self.latest = {}
+        self.reports = deque(maxlen=100)
+        self.alert_started = {}
