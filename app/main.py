@@ -1,4 +1,4 @@
-"""Run from repository root: uvicorn backend.app.main:app --workers 1."""
+"""Run from repository root: uvicorn app.main:app --workers 1."""
 from contextlib import asynccontextmanager
 import logging
 from fastapi import FastAPI, Request

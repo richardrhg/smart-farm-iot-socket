@@ -4,8 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 import pytest
 from fastapi.testclient import TestClient
-from backend.app.main import create_app
-from backend.app.config import Settings
+from app.main import create_app
+from app.config import Settings
 
 @pytest.fixture
 def env():
@@ -103,19 +103,19 @@ def test_all_device_readings_and_client_cli(env):
     import sys
     _, c, port, _ = env
     for group in ['a','b']:
-        run = subprocess.run([sys.executable,'-m','backend.clients.sim_client',
+        run = subprocess.run([sys.executable,'-m','clients.sim_client',
             '--port',str(port),'--client',group,'--once'],capture_output=True,text=True,timeout=10)
         assert run.returncode == 0, run.stderr
         assert run.stdout.count('RECV') == 2
     data=c.get('/api/v1/dashboard').json()['data']
     assert data['summary']['online_devices']==4
     assert c.get('/api/v1/reports?limit=999999999999').status_code==400
-    status=subprocess.run([sys.executable,'-m','backend.clients.sim_client','--port',str(port),
+    status=subprocess.run([sys.executable,'-m','clients.sim_client','--port',str(port),
         '--status','soil-01'],capture_output=True,text=True,timeout=10)
     assert status.returncode==0 and 'soil-01' in status.stdout
 
 def test_disconnect_restart_and_normal_timeout(env):
-    from backend.app.services import Service
+    from app.services import Service
     _, c, port, now=env
     with socket.create_connection(('127.0.0.1',port),timeout=3) as sock:
         sock.sendall(b'{"partial":')

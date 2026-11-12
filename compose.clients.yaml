@@ -2,12 +2,12 @@ services:
   client_a:
     build:
       context: .
-      dockerfile: backend/clients/Dockerfile
+      dockerfile: clients/Dockerfile
     command: ["--host", "${SERVER_HOST:?Set SERVER_HOST to Server EC2 private IP}", "--client", "a", "--interval", "${REPORT_INTERVAL:-5}"]
     restart: unless-stopped
   client_b:
     build:
       context: .
-      dockerfile: backend/clients/Dockerfile
+      dockerfile: clients/Dockerfile
     command: ["--host", "${SERVER_HOST:?Set SERVER_HOST to Server EC2 private IP}", "--client", "b", "--interval", "${REPORT_INTERVAL:-5}"]
     restart: unless-stopped
