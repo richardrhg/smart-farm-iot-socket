@@ -30,15 +30,13 @@ class SocketServer:
 
     async def broadcast(self, message):
         """Send a message to all connected clients."""
-        log.info('Broadcasting message to %d connections: %s', len(self.connections), message)
         encoded = (json.dumps(message, ensure_ascii=False, allow_nan=False) + '\n').encode()
         for writer in list(self.connections):
             try:
                 writer.write(encoded)
                 await writer.drain()
-                log.info('Successfully sent broadcast to client')
-            except (ConnectionError, OSError) as e:
-                log.warning('Failed to send to client: %s', e)
+            except (ConnectionError, OSError):
+                log.warning('Failed to send to client, connection may be closed')
                 pass
 
     async def handle(self, reader, writer):

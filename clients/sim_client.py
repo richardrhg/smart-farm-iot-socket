@@ -44,10 +44,8 @@ def main():
     while True:
         try:
             if should_disconnect:
-                print(f'[DEBUG] Staying disconnected (should_disconnect=True)', flush=True)
                 time.sleep(0.5)
                 continue
-            print(f'[DEBUG] Connecting to server...', flush=True)
             with socket.create_connection((args.host, args.port), timeout=10) as sock:
                 sock.setblocking(False)
                 stream_buffer = b''
@@ -118,7 +116,7 @@ def main():
                         sock.sendall((json.dumps(msg) + '\n').encode())
                     # Read responses and check for more scenario commands after sending
                     disconnect_requested = False
-                    for check_i in range(10):
+                    for _ in range(10):
                         readable, _, _ = select.select([sock], [], [], 0.05)
                         if readable:
                             try:
@@ -137,10 +135,10 @@ def main():
                                                     if scenario_name == 'disconnect':
                                                         should_disconnect = True
                                                         disconnect_requested = True
-                                                        print('Disconnecting until scenario changes...', flush=True)
+                                                        print('Stopping reports until scenario changes...', flush=True)
                                                     elif should_disconnect:
                                                         should_disconnect = False
-                                                        print('Reconnecting after disconnect scenario cleared', flush=True)
+                                                        print('Resuming reports after disconnect cleared', flush=True)
                                         except (ValueError, UnicodeError):
                                             pass
                             except socket.error:
@@ -148,20 +146,16 @@ def main():
                         else:
                             break
                     if disconnect_requested:
-                        print(f'[DEBUG] Raising ConnectionError to disconnect', flush=True)
                         raise ConnectionError('Simulated disconnect')
                     if args.once or args.status or args.invalid:
                         return
                     time.sleep(max(0, args.interval - (time.monotonic() - cycle_start)))
         except (OSError, ConnectionError) as exc:
-            print(f'[DEBUG] Connection exception: {exc}, should_disconnect={should_disconnect}', flush=True)
             if args.once or args.status or args.invalid:
                 raise SystemExit(str(exc)) from exc
             if not should_disconnect:
                 print(f'Connection failed: {exc}; reconnect in 3s', flush=True)
                 time.sleep(3)
-            else:
-                print(f'[DEBUG] Intentional disconnect, staying offline', flush=True)
 
 if __name__ == '__main__':
     try:
