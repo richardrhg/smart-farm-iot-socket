@@ -43,6 +43,12 @@ async def reports(request: Request, limit: str = Query('10')):
 async def set_scenario(scenario_request: SetScenarioRequest, request: Request):
     result = service(request).set_scenario(scenario_request.scenario)
     tcp_server = request.app.state.tcp
+    if scenario_request.scenario == 'disconnect':
+        all_devices = set()
+        for devices in tcp_server.connection_devices.values():
+            all_devices.update(devices)
+        if all_devices:
+            service(request).mark_devices_disconnected(all_devices)
     await tcp_server.broadcast(dict(type='scenario', name=scenario_request.scenario))
     return ok(result)
 
