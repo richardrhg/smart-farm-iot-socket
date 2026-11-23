@@ -88,6 +88,10 @@ class Report(BaseModel):
     source: Source | None = None
 class Reports(BaseModel):
     reports: list[Report]
+class Scenario(BaseModel):
+    scenario: Literal['normal', 'rain', 'drought', 'watering', 'disconnect']
+class SetScenarioRequest(BaseModel):
+    scenario: Literal['normal', 'rain', 'drought', 'watering', 'disconnect']
 class ErrorDetail(BaseModel):
     code: str
     message: str

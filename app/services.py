@@ -102,6 +102,16 @@ class Service:
             online_devices=sum(d['status'] == 'online' for d in devices), alert_count=len(alerts)),
             devices=devices, alerts=alerts)
 
+    def set_scenario(self, scenario):
+        valid_scenarios = ['normal', 'rain', 'drought', 'watering', 'disconnect']
+        if scenario not in valid_scenarios:
+            raise DomainError('INVALID_REQUEST', f'情境必須是以下之一: {", ".join(valid_scenarios)}')
+        self.store.current_scenario = scenario
+        return dict(scenario=scenario)
+
+    def get_scenario(self):
+        return dict(scenario=self.store.current_scenario)
+
     def dispatch(self, message):
         if not isinstance(message, dict):
             raise DomainError('INVALID_REQUEST', '請求必須是 JSON object')

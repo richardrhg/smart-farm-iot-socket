@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Request, Query
 from .models import DomainError
 
-from .schemas import Success, Health, Dashboard, Devices, Device, Alerts, Reports, ErrorResponse
+from .schemas import Success, Health, Dashboard, Devices, Device, Alerts, Reports, Scenario, SetScenarioRequest, ErrorResponse
 
 router = APIRouter(responses={400: {"model": ErrorResponse}, 500: {"model": ErrorResponse}}, prefix='/api/v1')
 
@@ -38,3 +38,14 @@ async def reports(request: Request, limit: str = Query('10')):
     if len(limit) > 3 or not limit.isascii() or not limit.isdigit() or not 1 <= int(limit) <= 100:
         raise DomainError('INVALID_REQUEST', 'limit 必須是 1 到 100 的整數')
     return ok(dict(reports=list(service(request).store.reports)[:int(limit)]))
+
+@router.post('/scenario', response_model=Success[Scenario], tags=['Scenario'])
+async def set_scenario(scenario_request: SetScenarioRequest, request: Request):
+    result = service(request).set_scenario(scenario_request.scenario)
+    tcp_server = request.app.state.tcp
+    await tcp_server.broadcast(dict(type='scenario', name=scenario_request.scenario))
+    return ok(result)
+
+@router.get('/scenario', response_model=Success[Scenario], tags=['Scenario'])
+async def get_scenario(request: Request):
+    return ok(service(request).get_scenario())

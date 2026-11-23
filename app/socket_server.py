@@ -27,6 +27,17 @@ class SocketServer:
         if self.tasks:
             await asyncio.gather(*list(self.tasks), return_exceptions=True)
 
+    async def broadcast(self, message):
+        """Send a message to all connected clients."""
+        encoded = (json.dumps(message, ensure_ascii=False, allow_nan=False) + '\n').encode()
+        for writer in list(self.connections):
+            try:
+                writer.write(encoded)
+                await writer.drain()
+            except (ConnectionError, OSError):
+                log.warning('Failed to send to client, connection may be closed')
+                pass
+
     async def handle(self, reader, writer):
         task = asyncio.current_task()
         self.tasks.add(task)

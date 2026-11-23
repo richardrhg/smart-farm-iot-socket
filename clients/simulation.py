@@ -11,32 +11,54 @@ class FarmSimulation:
         self.moisture, self.soil_temp, self.tank = 38.0, 26.0, 75.0
         self.air, self.humidity, self.rain = 29.0, 68.0, 0.0
         self.flow, self.pump = 0.0, False
+        self.scenario = 'normal'
+        self.scenario_time = 0.0
+
+    def set_scenario(self, scenario):
+        self.scenario = scenario
+        self.scenario_time = 0.0
 
     def step(self, observation=None):
         now = self.clock()
         dt = max(0, min(now - self.last, 600)) * self.speed
         self.last = now
         self.elapsed += dt
+        self.scenario_time += dt
         if observation:
             self.air = observation['weather']['air_temperature']
             self.humidity = observation['weather']['relative_humidity']
-            # Past-hour total / one hour is an approximate mean rate, not instant rain.
             self.rain = observation['rain']['rainfall_past_hour']
         else:
-            self.air += (29 + 3 * math.sin(self.elapsed / 7200) - self.air) * min(dt / 3600, 1)
-            self.humidity += (68 - (self.air - 29) * 2 - self.humidity) * min(dt / 1800, 1)
+            base_air = 29 + 3 * math.sin(self.elapsed / 7200)
+            base_humidity = 68 - (base_air - 29) * 2
             phase = self.elapsed % 10800
-            target = 4.0 if 7200 <= phase < 9000 else 0.0
-            self.rain += (target - self.rain) * min(dt / 300, 1)
-        # Hysteresis prevents rapid pump switching. Tank is 500 litres.
-        if self.moisture < 32 and self.tank > 5:
+            base_rain = 4.0 if 7200 <= phase < 9000 else 0.0
+            if self.scenario == 'rain':
+                base_air = max(base_air - 3, 15)
+                base_humidity = min(base_humidity + 15, 95)
+                base_rain = max(base_rain, 8.0)
+            elif self.scenario == 'drought':
+                base_air = min(base_air + 8, 42)
+                base_humidity = max(base_humidity - 20, 15)
+                base_rain = 0.0
+            self.air += (base_air - self.air) * min(dt / 3600, 1)
+            self.humidity += (base_humidity - self.humidity) * min(dt / 1800, 1)
+            self.rain += (base_rain - self.rain) * min(dt / 300, 1)
+        if self.scenario == 'watering':
+            self.pump = True
+        elif self.moisture < 32 and self.tank > 5:
             self.pump = True
         if self.moisture > 45 or self.tank <= 5:
             self.pump = False
         self.flow = max(0, 5.2 + self.rng.uniform(-0.08, 0.08)) if self.pump else 0.0
         self.tank = max(0, self.tank - self.flow * dt / 60 / 500 * 100)
         evaporation = 0.45 + max(0, self.air - 25) * 0.04
-        self.moisture = max(0, min(100, self.moisture + (self.rain * 0.5 + (8 if self.pump else 0) - evaporation) * dt / 3600))
+        moisture_change = (self.rain * 0.5 + (8 if self.pump else 0) - evaporation) * dt / 3600
+        if self.scenario == 'rain':
+            moisture_change += 1.2 * dt / 3600
+        elif self.scenario == 'drought':
+            moisture_change -= 0.8 * dt / 3600
+        self.moisture = max(0, min(100, self.moisture + moisture_change))
         self.soil_temp += (self.air - 2 - self.soil_temp) * min(dt / 7200, 1)
         return {
             'soil-01': dict(soil_moisture=round(self.moisture, 2), soil_temperature=round(self.soil_temp, 2)),

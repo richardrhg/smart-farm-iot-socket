@@ -6,3 +6,4 @@ class Store:
         self.latest = {}
         self.reports = deque(maxlen=100)
         self.alert_started = {}
+        self.current_scenario = 'normal'
