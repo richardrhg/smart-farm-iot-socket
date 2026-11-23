@@ -1,0 +1,17 @@
+# 第一階段：用 Node 打包前端
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html vite.config.js ./
+COPY src ./src
+RUN npm run build
+
+# 第二階段：用 nginx 提供靜態檔，並把 /api/ 反向代理到後端
+FROM nginx:alpine
+# 官方映像檔啟動時會用 envsubst 把 templates/*.template 轉成 conf.d/*.conf
+ENV API_UPSTREAM=http://mock:8000
+ENV NGINX_ENVSUBST_FILTER=^API_
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 80

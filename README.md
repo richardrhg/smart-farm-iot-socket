@@ -6,7 +6,7 @@
 
 - `main`：共同規格與穩定整合版本。
 - `Backend`：已實作 Python HTTP API、TCP Socket、模擬 Client、Docker 設定與整合測試。
-- `Frontend`：前端開發分支，目前只有共同文件，監測頁面尚未實作。
+- `Frontend`：React + Vite 監測儀表板，包含獨立的 mock API 與 Docker 設定。
 
 各分支統一使用根目錄這份 README。程式依角色保留在各自分支，透過 Pull Request 合併至 main。
 以下後端啟動指令請先切換至 `Backend` 分支執行；切換前先提交或保存自己的修改。
@@ -105,9 +105,9 @@ python -m clients.sim_client --host 127.0.0.1 --invalid
 `docs/openapi.json` 位於 Backend 分支，可匯入 Swagger Editor。共同介面約定見 [docs/api-contract.md](docs/api-contract.md)。
 成功格式為 `{"success":true,"data":{}}`；錯誤格式為 `{"success":false,"error":{"code":"...","message":"..."}}`。
 
-## 前端 Monitor 規劃
+## 前端 Monitor
 
-前端框架由前端負責人決定，檔案於 Frontend 分支根目錄建立，不保留空的 frontend 資料夾。
+前端位於 `Frontend` 分支根目錄。開發、Docker 啟動與後端串接方式請見 [前端 README](README.frontend.md)。
 
 - 頂部：農田名稱、在線設備數、警示數、最後更新時間。
 - 四類卡片：土壤含水率/溫度、氣溫/濕度、雨量、水位/幫浦/流量。
