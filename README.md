@@ -119,6 +119,90 @@ python -m clients.sim_client --host 127.0.0.1 --invalid
 
 警示門檻：土壤含水率 <30%、氣溫 >35°C、水位 <20%，僅供課堂模擬。
 
+## 展示情境控制（Demo Scenarios）
+
+期末作業新增的可展示情境功能，透過前端按鈕控制模擬資料變化，展示警示與離線機制。
+
+### 情境類型
+
+| 情境 | 說明 | 效果 |
+|---|---|---|
+| **normal/sunny** | 正常晴天 | 基準數據：氣溫 29°C、濕度 68%、土壤含水率 38% |
+| **rain** | 下雨 | 濕度↑、土壤含水率↑、氣溫略降、光照↓（逐秒漸變） |
+| **drought/heat** | 乾旱高溫 | 氣溫↑（可觸發 >35°C 警示）、土壤含水率↓（可觸發 <30% 警示） |
+| **watering** | 澆水 | 強制開啟幫浦，土壤含水率回升，警示解除 |
+| **disconnect** | 斷線 | 客戶端停止上報 10 秒後自動重連，展示設備離線狀態 |
+
+所有數據變化皆為逐秒漸進式調整，適合展示與錄影。
+
+### 操作方式
+
+**前端操作（推薦）**：
+1. 開啟前端監測頁面 `http://localhost:5173`
+2. 在「展示情境控制」區塊點選情境按鈕
+3. 數秒內觀察設備卡片、警示列表、即時趨勢圖的變化
+
+**API 操作（測試用）**：
+
+```sh
+# 查詢目前情境
+curl http://localhost:8000/api/v1/scenario
+
+# 切換為下雨情境
+curl -X POST http://localhost:8000/api/v1/scenario \
+  -H "Content-Type: application/json" \
+  -d '{"scenario":"rain"}'
+
+# 切換為乾旱情境（可觸發警示）
+curl -X POST http://localhost:8000/api/v1/scenario \
+  -H "Content-Type: application/json" \
+  -d '{"scenario":"drought"}'
+```
+
+### TCP 通訊協定
+
+當情境切換時，Server 透過既有 TCP 連線廣播以下格式給所有連接的客戶端：
+
+```json
+{"type": "scenario", "name": "rain"}
+```
+
+客戶端收到後立即調整模擬邏輯，數據變化在後續上報中體現。
+此機制展示 Server 主動推送指令給 Client 的雙向通訊能力。
+
+### 本地完整測試流程
+
+1. 啟動後端 Server（Backend 分支）：
+```sh
+git switch Backend
+source .venv/bin/activate
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+```
+
+2. 啟動模擬 Client（Backend 分支，另一終端機）：
+```sh
+source .venv/bin/activate
+python -m clients.sim_client --client a --interval 1
+# 可再開一個 Client B
+python -m clients.sim_client --client b --interval 1
+```
+
+3. 啟動前端（Frontend 分支，第三個終端機）：
+```sh
+git switch Frontend
+npm install  # 首次需要
+npm run dev
+```
+
+4. 開啟瀏覽器 `http://localhost:5173`，點選情境按鈕觀察變化。
+
+### 注意事項
+
+- 情境功能不影響 CWA 真實天氣模式，模擬模式與 CWA 模式可並存。
+- 感測數據變化受 10 分鐘取樣保持機制影響，完整效果需等待下一次取樣週期。
+- 模擬客戶端的 `--simulation-speed` 可設為較大值（如 60）加速時間流逝，但展示時建議用 1（實時）。
+- 離線門檻在 demo 模式為 20 秒，disconnect 情境 10 秒斷線可能不會觸發離線狀態，可調整設定或延長斷線時間驗證。
+
 ## Docker 與 EC2
 
 Server EC2，在 Backend 分支根目錄：
