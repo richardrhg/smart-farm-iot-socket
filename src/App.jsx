@@ -9,6 +9,7 @@ import AlertList from './components/AlertList.jsx';
 import DeviceCard from './components/DeviceCard.jsx';
 import TrendChart from './components/TrendChart.jsx';
 import StatePanel from './components/StatePanel.jsx';
+import ScenarioControl from './components/ScenarioControl.jsx';
 
 const REFRESH_SECONDS = 1;
 
@@ -91,6 +92,9 @@ export default function App() {
         {view === 'error' && (
           <StatePanel kind="error" intervalSeconds={intervalSeconds} detail={error?.message} onRetry={onRefresh} />
         )}
+
+        <ScenarioControl />
+
         {data && (
           <>
             <FarmMap data={data} stale={Boolean(error)} />
