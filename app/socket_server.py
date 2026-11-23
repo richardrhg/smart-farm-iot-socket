@@ -12,6 +12,7 @@ class SocketServer:
         self.server = None
         self.connections = set()
         self.tasks = set()
+        self.connection_devices = {}
 
     async def start(self):
         cfg = self.service.settings
@@ -42,6 +43,8 @@ class SocketServer:
         task = asyncio.current_task()
         self.tasks.add(task)
         self.connections.add(writer)
+        connection_id = id(writer)
+        self.connection_devices[connection_id] = set()
         peer = writer.get_extra_info('peername')
         log.info('Client connected: %s', peer)
         try:
@@ -59,6 +62,8 @@ class SocketServer:
                         raise DomainError('INVALID_JSON', '無效的 UTF-8 JSON') from None
                     if isinstance(message, dict) and isinstance(message.get('request_id'), str):
                         request_id = message['request_id']
+                    if isinstance(message, dict) and message.get('action') == 'REPORT_DATA' and message.get('device_id'):
+                        self.connection_devices[connection_id].add(message['device_id'])
                     data = self.service.dispatch(message)
                     result = dict(success=True, data=data)
                     log.info('request_id=%s action=%s device=%s accepted', request_id, message.get('action'), message.get('device_id'))
@@ -80,6 +85,10 @@ class SocketServer:
         except (ConnectionError, OSError):
             log.info('Client connection lost: %s', peer)
         finally:
+            devices = self.connection_devices.get(connection_id, set())
+            if devices:
+                self.service.mark_devices_disconnected(devices)
+                log.info('Marked devices offline due to connection close: %s', ', '.join(devices))
             writer.close()
             try:
                 await writer.wait_closed()
@@ -87,4 +96,5 @@ class SocketServer:
                 pass
             self.connections.discard(writer)
             self.tasks.discard(task)
+            self.connection_devices.pop(connection_id, None)
             log.info('Client disconnected: %s', peer)

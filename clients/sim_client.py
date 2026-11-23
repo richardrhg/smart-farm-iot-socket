@@ -40,13 +40,12 @@ def main():
             parser.error(str(exc))
         provider.start()
     print(f'Source={args.source}; report interval={args.interval}s; soil/irrigation sample hold=600s; simulation speed={args.simulation_speed}x', flush=True)
-    disconnected_until = None
+    should_disconnect = False
     while True:
         try:
-            if disconnected_until and time.monotonic() < disconnected_until:
+            if should_disconnect:
                 time.sleep(0.5)
                 continue
-            disconnected_until = None
             with socket.create_connection((args.host, args.port), timeout=10) as sock:
                 sock.setblocking(False)
                 stream_buffer = b''
@@ -69,9 +68,12 @@ def main():
                                             print(f'SCENARIO COMMAND: {scenario_name}', flush=True)
                                             simulator.set_scenario(scenario_name)
                                             if scenario_name == 'disconnect':
-                                                disconnected_until = time.monotonic() + 10
-                                                print('Disconnecting for 10 seconds...', flush=True)
+                                                should_disconnect = True
+                                                print('Disconnecting until scenario changes...', flush=True)
                                                 raise ConnectionError('Simulated disconnect')
+                                            elif should_disconnect:
+                                                should_disconnect = False
+                                                print('Reconnecting after disconnect scenario cleared', flush=True)
                                         elif incoming.get('success') is not None:
                                             print('RECV', json.dumps(incoming, ensure_ascii=False), flush=True)
                                 except (ValueError, UnicodeError):
@@ -118,11 +120,9 @@ def main():
         except (OSError, ConnectionError) as exc:
             if args.once or args.status or args.invalid:
                 raise SystemExit(str(exc)) from exc
-            if not disconnected_until:
+            if not should_disconnect:
                 print(f'Connection failed: {exc}; reconnect in 3s', flush=True)
                 time.sleep(3)
-            else:
-                print(f'Disconnect period active, will reconnect after timeout', flush=True)
 
 if __name__ == '__main__':
     try:

@@ -112,6 +112,15 @@ class Service:
     def get_scenario(self):
         return dict(scenario=self.store.current_scenario)
 
+    def mark_devices_disconnected(self, device_ids):
+        """Mark devices as disconnected by setting their received_at to past the offline threshold."""
+        now = self.clock()
+        cutoff = now - timedelta(seconds=self.settings.offline_timeout + 1)
+        for device_id in device_ids:
+            record = self.store.latest.get(device_id)
+            if record:
+                record['received_at'] = cutoff.isoformat()
+
     def dispatch(self, message):
         if not isinstance(message, dict):
             raise DomainError('INVALID_REQUEST', '請求必須是 JSON object')
