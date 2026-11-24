@@ -21,8 +21,8 @@
 .flow-header p, .flow-note { margin: 0; color: var(--sub); font-size: 14px; line-height: 1.6; }
 .flow-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .flow-controls .btn-icon { width: 40px; height: 40px; flex: none; }
-.flow-controls label { display: flex; position: relative; align-items: center; gap: 8px; color: var(--sub); font-size: 13px; white-space: nowrap; }
-.flow-controls label::after {
+.flow-select { display: flex; position: relative; align-items: center; gap: 8px; min-width: 0; color: var(--sub); font-size: 13px; white-space: nowrap; }
+.flow-select::after {
   position: absolute;
   inset-inline-end: 12px;
   top: 50%;
@@ -34,8 +34,10 @@
   pointer-events: none;
   content: '';
 }
-.flow-controls select {
+.flow-select select {
   appearance: none;
+  box-sizing: border-box;
+  min-width: 0;
   height: 40px;
   padding-inline: 10px 28px;
   border: 1px solid var(--btn-border);
@@ -45,8 +47,8 @@
   font: inherit;
   cursor: pointer;
 }
-.flow-controls select:focus:not(:focus-visible) { outline: none; }
-.flow-controls select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.flow-select select:focus:not(:focus-visible) { outline: none; }
+.flow-select select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .flow-status {
   display: inline-flex;
   align-items: center;
@@ -62,10 +64,6 @@
 }
 .flow-status.live { color: var(--ok); background: var(--ok-bg); }
 .flow-status i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
-@media (forced-colors: active) {
-  .flow-controls label::after { display: none; }
-  .flow-controls select { appearance: auto; padding-inline-end: 10px; }
-}
 .flow-panel { min-width: 0; padding: 22px; border-radius: 20px; background: var(--card); }
 .flow-panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
 .flow-panel-heading h2 { margin: 0; font-size: 21px; }
@@ -132,9 +130,6 @@
 .flow-report-panel { container-type: inline-size; }
 .flow-report-heading { flex-wrap: nowrap; }
 .flow-report-heading h2 { white-space: nowrap; }
-.flow-report-range { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
-.flow-report-range, .flow-report-dates label { font-size: 13px; color: var(--sub); }
-.flow-report-range select, .flow-report-dates input { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--btn-border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
 .flow-report-dates {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
@@ -146,8 +141,22 @@
   border-radius: 12px;
   background: color-mix(in srgb, var(--bg) 65%, var(--card));
 }
-.flow-report-dates label { display: grid; min-width: 0; gap: 6px; font-weight: 600; }
-.flow-report-dates input { width: 100%; min-height: 44px; padding-inline: 10px; font-size: 14px; font-weight: 400; }
+.flow-report-dates label { display: grid; min-width: 0; gap: 6px; color: var(--sub); font-size: 13px; font-weight: 600; }
+.flow-report-dates input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
 .flow-report-submit {
   min-height: 44px;
   padding: 0 16px;
@@ -230,17 +239,22 @@
 }
 @media (max-width: 650px) {
   .flow-controls { margin-inline-start: 0; }
-  .flow-controls label { gap: 6px; }
+  .flow-select { gap: 6px; }
   .flow-reports { grid-template-columns: minmax(0, 1fr); }
   .flow-panel { padding: 16px; }
   .flow-report { gap: 7px; }
 }
 @media (max-width: 350px) {
   .flow-controls { gap: 6px; }
-  .flow-controls label, .flow-status { font-size: 12px; }
-  .flow-controls select { padding-inline: 8px 24px; }
-  .flow-controls label::after { inset-inline-end: 10px; }
+  .flow-select, .flow-status { font-size: 12px; }
+  .flow-select select { padding-inline: 8px 24px; }
+  .flow-select::after { inset-inline-end: 10px; }
+  .flow-report-heading h2 { font-size: 18px; }
   .flow-status { padding-inline: 8px; }
+}
+@media (forced-colors: active) {
+  .flow-select::after { display: none; }
+  .flow-select select { appearance: auto; padding-inline-end: 10px; }
 }
 .flow-edge-live .flow-track { background: color-mix(in srgb, currentColor 45%, var(--line)); }
 .flow-page[data-flow-motion='off'] .flow-pulse { display: none; }

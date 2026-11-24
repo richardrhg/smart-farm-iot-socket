@@ -198,7 +198,7 @@ function ReportViewer({ reports, error, historyEnabled }) {
         <div className="flow-panel-heading flow-report-heading">
           <h2 id="flow-reports-title">{page ? '區間上報' : '最新上報'}</h2>
           {historyEnabled && (
-            <label className="flow-report-range">
+            <label className="flow-select flow-report-range">
               <span>時間範圍</span>
               <select value={range} onChange={(event) => selectRange(event.target.value)}>
                 <option value="live">即時</option>
@@ -321,7 +321,7 @@ export default function SocketFlow() {
           </div>
           <div className="flow-controls">
             <ThemeButton theme={theme} onThemeChange={changeTheme} />
-            <label>
+            <label className="flow-select">
               封包動畫
               <select aria-label="封包動畫" value={motion} onChange={(event) => setMotion(event.target.value)}>
                 <option value="on">播放</option>
