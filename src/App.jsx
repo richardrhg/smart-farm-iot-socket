@@ -9,11 +9,16 @@ import AlertList from './components/AlertList.jsx';
 import DeviceCard from './components/DeviceCard.jsx';
 import TrendChart from './components/TrendChart.jsx';
 import StatePanel from './components/StatePanel.jsx';
+import ScenarioPanel from './components/ScenarioPanel.jsx';
+import HistoryPanel from './components/HistoryPanel.jsx';
 
 const REFRESH_SECONDS = 1;
 
 function trendSeriesKey(device, metric) {
   const source = device?.source;
+  if (device?.device_id === 'soil-01' || device?.device_id === 'irrigation-01') {
+    return JSON.stringify([device.device_id, metric.field, source?.kind]);
+  }
   return JSON.stringify([device?.device_id, metric.field, source?.kind, source?.basis, source?.station_id]);
 }
 
@@ -28,7 +33,7 @@ function recentPoints(reports, device, metric) {
     const v = report.readings?.[metric.field];
     if (!Number.isFinite(at) || !Number.isFinite(v) || timestamps.has(at)) continue;
     timestamps.add(at);
-    points.push({ at, v });
+    points.push({ at, v, scenario: report.source?.scenario, revision: report.source?.scenario_revision });
     if (points.length === TREND_MAX_POINTS) break;
   }
   return points.sort((a, b) => a.at - b.at);
@@ -94,6 +99,7 @@ export default function App() {
         {data && (
           <>
             <FarmMap data={data} stale={Boolean(error)} />
+            <ScenarioPanel scenario={data.scenario} unavailable={Boolean(error)} onChange={onRefresh} />
             {view === 'empty' && <StatePanel kind="empty" />}
             <AlertList alerts={alerts} devices={data.devices} />
             <section aria-label="設備" className="grid-2">
@@ -109,7 +115,7 @@ export default function App() {
             <div className="trends-head">
               <h2>即時趨勢</h2>
               <div>
-                {reportsError ? '上報紀錄暫時無法更新' : `依上報時間 · 最近 ${TREND_MAX_POINTS} 筆`}
+                {reportsError ? '上報紀錄暫時無法更新' : `依 Server 收件時間 · 最近 ${TREND_MAX_POINTS} 筆`}
               </div>
             </div>
             <div className="grid-2">
@@ -136,6 +142,7 @@ export default function App() {
             </div>
           </section>
         )}
+        {data?.history_enabled && <HistoryPanel />}
       </div>
     </div>
   );

@@ -11,7 +11,8 @@ RUN npm run build
 FROM nginx:alpine
 # 官方映像檔啟動時會用 envsubst 把 templates/*.template 轉成 conf.d/*.conf
 ENV API_UPSTREAM=http://mock:8000
-ENV NGINX_ENVSUBST_FILTER=^API_
+ENV DEMO_CONTROL_TOKEN=""
+ENV NGINX_ENVSUBST_FILTER="^(API_UPSTREAM|DEMO_CONTROL_TOKEN)$"
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80

@@ -1,5 +1,6 @@
 const DASHBOARD_URL = '/api/v1/dashboard';
 const RECENT_REPORTS_URL = '/api/v1/reports?limit=64';
+const SCENARIO_URL = '/api/v1/scenario';
 const TIMEOUT_MS = 4000;
 
 export class ApiError extends Error {
@@ -10,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-async function fetchCollection(url, field, { signal } = {}) {
+async function fetchData(url, { signal, ...request } = {}) {
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -25,9 +26,10 @@ async function fetchCollection(url, field, { signal } = {}) {
 
   try {
     const res = await fetch(url, {
+      ...request,
       signal: controller.signal,
       cache: 'no-store',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...request.headers },
     });
     let body = null;
     try {
@@ -39,11 +41,7 @@ async function fetchCollection(url, field, { signal } = {}) {
       throw new ApiError(body?.error?.message || `伺服器回應 ${res.status}`, body?.error?.code || 'HTTP_ERROR');
     }
     // 接受直接回傳的物件或 { success: true, data: {...} }。
-    const data = body && body.success === true && body.data ? body.data : body;
-    if (!Array.isArray(data?.[field])) {
-      throw new ApiError('回應格式不符', 'BAD_RESPONSE');
-    }
-    return data;
+    return body?.success === true && body.data ? body.data : body;
   } catch (err) {
     if (timedOut) throw new ApiError(`請求超過 ${TIMEOUT_MS / 1000} 秒沒有回應`, 'TIMEOUT');
     if (err instanceof ApiError || err?.name === 'AbortError') throw err;
@@ -52,6 +50,20 @@ async function fetchCollection(url, field, { signal } = {}) {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onOuterAbort);
   }
+}
+
+async function fetchCollection(url, field, options) {
+  const data = await fetchData(url, options);
+  if (!Array.isArray(data?.[field])) throw new ApiError('回應格式不符', 'BAD_RESPONSE');
+  return data;
+}
+
+export function changeScenario(name) {
+  return fetchData(SCENARIO_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
 }
 
 export function fetchDashboard(options) {
@@ -65,4 +77,15 @@ export async function fetchRecentReports(options) {
 
 export function fetchReportBatch(options) {
   return fetchCollection(RECENT_REPORTS_URL, 'reports', options);
+}
+
+export function fetchReportWindow({ start, end, cursor }, options) {
+  const query = new URLSearchParams({ start, end, limit: 12 });
+  if (cursor) query.set('cursor', cursor);
+  return fetchCollection(`/api/v1/reports?${query}`, 'reports', options);
+}
+
+export function fetchHistory({ metric, start, end }, options) {
+  const query = new URLSearchParams({ metric, start, end });
+  return fetchCollection(`/api/v1/history?${query}`, 'points', options);
 }

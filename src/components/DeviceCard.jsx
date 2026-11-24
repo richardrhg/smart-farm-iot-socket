@@ -1,4 +1,4 @@
-import { ALERT_LABEL, DEVICE_STATUS, formatDecimal, formatPercent, formatSampleTime, formatTime, primaryMetric } from '../lib.js';
+import { ALERT_LABEL, DEVICE_STATUS, SCENARIO_LABEL, formatDecimal, formatPercent, formatSampleTime, formatTime, primaryMetric } from '../lib.js';
 
 // 依設備類型列出要顯示的讀數
 function readingItems(device) {
@@ -40,7 +40,7 @@ function SourceNote({ source }) {
   const title = official ? '中央氣象署' : '模擬資料';
   const detail = official
     ? [source.county, source.town, source.station_name].filter(Boolean).join(' ')
-    : source.basis === 'government_weather' ? '參考氣象署觀測' : '';
+    : source.basis === 'government_weather' ? '參考氣象署觀測' : SCENARIO_LABEL[source.scenario];
   const time = official ? source.observed_at : source.sampled_at;
   return (
     <div className="device-note">
@@ -91,7 +91,7 @@ export default function DeviceCard({ device }) {
         <div className="device-title">
           <h2>{device.device_name}</h2>
           <div className="device-meta">
-            {device.device_id} · 最後上報 <span className="num">{formatTime(device.received_at)}</span>
+            {device.device_id} · 最後接收 <span className="num">{formatTime(device.received_at)}</span>
           </div>
         </div>
         <div className={`pill ${status.cls}`}><i aria-hidden="true" />{status.label}</div>

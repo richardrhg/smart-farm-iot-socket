@@ -1,5 +1,13 @@
 // 共用的常數與格式化工具
 
+export const SCENARIO_LABEL = {
+  normal: '正常',
+  rain: '下雨',
+  drought: '乾旱／高溫',
+  watering: '澆水',
+  disconnect: 'Client B 斷線',
+};
+
 export const ALERT_LABEL = {
   LOW_SOIL_MOISTURE: '土壤偏乾',
   HIGH_AIR_TEMPERATURE: '氣溫過高',

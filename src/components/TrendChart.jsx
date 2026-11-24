@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { formatByUnit, formatSampleTime, formatTime, withUnit } from '../lib.js';
+import { formatByUnit, formatSampleTime, formatTime, SCENARIO_LABEL, withUnit } from '../lib.js';
 
 const W = 320;
 const H = 120;
@@ -38,12 +38,12 @@ function describe(def, values, threshold, count) {
   return text;
 }
 
-export default function TrendChart({ def, device, points, threshold, alerting }) {
+export default function TrendChart({ def, device, points, threshold, alerting, history }) {
   const clipId = `clip-${useId().replace(/:/g, '')}`;
-  const online = device?.status === 'online';
-  const current = online ? device.readings?.[def.field] : undefined;
+  const online = history ? points.length > 0 : device?.status === 'online';
+  const current = history ? points.at(-1)?.v : online ? device.readings?.[def.field] : undefined;
   const values = points.map((p) => p.v);
-  const hasChart = values.length >= 2;
+  const hasChart = values.length >= (history ? 1 : 2);
 
   let emptyText = points.length ? '已有 1 筆上報，等待下一筆' : '等待上報';
   if (!device) emptyText = '沒有這類設備';
@@ -51,16 +51,23 @@ export default function TrendChart({ def, device, points, threshold, alerting })
   else if (!online && values.length === 0) {
     emptyText = device.status === 'never_reported' ? '設備尚未上報，沒有資料' : '設備離線，沒有新資料';
   }
+  if (history) emptyText = '這段時間沒有此指標的上報。';
 
   const [lo, hi] = hasChart ? niceRange(values, threshold, def) : [0, 1];
   const y = (v) => H - ((v - lo) / (hi - lo)) * H;
   const n = values.length;
-  const firstAt = points[0]?.at;
-  const lastAt = points.at(-1)?.at;
-  const plotPoints = hasChart ? points.map(({ at, v }) => ({
-    at, x: W * (at - firstAt) / (lastAt - firstAt), y: y(v),
+  const firstAt = history ? Date.parse(history.start) : points[0]?.at;
+  const lastAt = history ? Date.parse(history.end) : points.at(-1)?.at;
+  const maxGap = history ? 2 * history.bucket_seconds * 1000 : 4000;
+  const plotPoints = hasChart ? points.map((point) => ({
+    ...point, x: W * (point.at - firstAt) / (lastAt - firstAt), y: y(point.v),
   })) : [];
-  const coords = plotPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const changes = plotPoints.filter((point, i) => i > 0 && point.revision != null &&
+    plotPoints[i - 1].revision != null && point.revision !== plotPoints[i - 1].revision);
+  const path = plotPoints.map((point, i) => {
+    const command = i === 0 || point.at - plotPoints[i - 1].at > maxGap ? 'M' : 'L';
+    return `${command}${point.x.toFixed(1)},${point.y.toFixed(1)}`;
+  }).join(' ');
   const firstTime = hasChart ? new Date(firstAt).toISOString() : null;
   const lastTime = n ? new Date(lastAt).toISOString() : null;
   const thresholdText =
@@ -71,7 +78,7 @@ export default function TrendChart({ def, device, points, threshold, alerting })
       <figcaption>
         <div className="trend-name">
           <b>{def.label}</b>
-          <span>{device ? device.device_id : '—'}</span>
+          <span>{history ? '區間最後一點' : device?.device_id || '—'}</span>
         </div>
         <div className={`trend-value num${alerting ? ' warn' : ''}${online ? '' : ' muted'}`}>
           {typeof current === 'number' ? formatByUnit(current, def.unit) : '—'} {def.unit}
@@ -89,8 +96,13 @@ export default function TrendChart({ def, device, points, threshold, alerting })
             {threshold !== undefined && (
               <line className="threshold" x1="0" y1={y(threshold)} x2={W} y2={y(threshold)} vectorEffect="non-scaling-stroke" />
             )}
+            {changes.map((point) => (
+              <line key={point.at} className="trend-change" x1={point.x} y1="0" x2={point.x} y2={H} vectorEffect="non-scaling-stroke">
+                <title>{SCENARIO_LABEL[point.scenario]} · {formatTime(point.at)}</title>
+              </line>
+            ))}
             <g clipPath={`url(#${clipId})`}>
-              <polyline className={`series${alerting ? ' warn' : ''}`} points={coords} vectorEffect="non-scaling-stroke" />
+              <path className={`series${alerting ? ' warn' : ''}`} d={path} vectorEffect="non-scaling-stroke" />
               {plotPoints.map((point) => (
                 <line
                   key={point.at}
@@ -106,10 +118,11 @@ export default function TrendChart({ def, device, points, threshold, alerting })
         <div className="trend-empty">{emptyText}</div>
       )}
       <div className="trend-foot num">
-        {firstTime && <time dateTime={firstTime} title={formatSampleTime(firstTime)}>{formatTime(firstTime)}</time>}
+        {firstTime && <time dateTime={firstTime} title={formatSampleTime(firstTime)}>{(history ? formatSampleTime : formatTime)(firstTime)}</time>}
         {thresholdText && <span>{thresholdText}</span>}
-        {lastTime && <time dateTime={lastTime} title={formatSampleTime(lastTime)}>{formatTime(lastTime)}</time>}
+        {lastTime && <time dateTime={lastTime} title={formatSampleTime(lastTime)}>{(history ? formatSampleTime : formatTime)(lastTime)}</time>}
       </div>
+      {changes.length > 0 && <p className="trend-scenario-note">直線標示情境切換後的首筆上報。</p>}
     </figure>
   );
 }
