@@ -1,5 +1,6 @@
 """Run from repository root: uvicorn app.main:app --workers 1."""
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,16 +18,37 @@ def create_app(settings=None, clock=None):
     svc = Service(settings, **({'clock': clock} if clock else {}))
     tcp = SocketServer(svc)
 
+    async def prune_reports():
+        while True:
+            try:
+                await asyncio.to_thread(svc.store.cleanup, svc.clock())
+            except Exception:
+                logging.getLogger(__name__).exception('Could not prune expired reports')
+            await asyncio.sleep(900)
+
     @asynccontextmanager
     async def lifespan(app):
-        await tcp.start()
+        cleanup = None
+        if settings.database_url:
+            svc.store.start()
         try:
-            yield
+            await tcp.start()
+            if settings.database_url:
+                cleanup = asyncio.create_task(prune_reports())
+            try:
+                yield
+            finally:
+                await tcp.close()
         finally:
-            await tcp.close()
+            if cleanup:
+                cleanup.cancel()
+                with suppress(asyncio.CancelledError):
+                    await cleanup
+            if settings.database_url:
+                svc.store.close()
 
     app = FastAPI(title='智慧農田監測平台 API', version='0.1.0', lifespan=lifespan,
-                  description='HTTP 與 TCP 5050 共用記憶體狀態。只允許一個 worker；重啟資料清除。')
+                  description='HTTP 與 TCP 5050 共用設備狀態。設定 PostgreSQL 後逐筆保存上報並提供七天歷史。')
     app.state.service, app.state.tcp = svc, tcp
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=['GET'])

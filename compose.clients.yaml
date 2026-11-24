@@ -9,6 +9,7 @@ services:
       CWA_COUNTY: ${CWA_COUNTY:-雲林縣}
       CWA_STATION_ID: ${CWA_STATION_ID:-}
       CWA_REFRESH_SECONDS: ${CWA_REFRESH_SECONDS:-600}
+      SCENARIO_URL: http://${SERVER_HOST}:8000/api/v1/scenario
     restart: unless-stopped
   client_b:
     build:
@@ -20,4 +21,5 @@ services:
       CWA_COUNTY: ${CWA_COUNTY:-雲林縣}
       CWA_STATION_ID: ${CWA_STATION_ID:-}
       CWA_REFRESH_SECONDS: ${CWA_REFRESH_SECONDS:-600}
+      SCENARIO_URL: http://${SERVER_HOST}:8000/api/v1/scenario
     restart: unless-stopped

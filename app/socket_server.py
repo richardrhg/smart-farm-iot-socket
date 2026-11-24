@@ -36,6 +36,7 @@ class SocketServer:
         try:
             while True:
                 request_id = None
+                report = None
                 close = False
                 try:
                     line = await reader.readuntil(b'\n')
@@ -50,6 +51,9 @@ class SocketServer:
                         request_id = message['request_id']
                     data = self.service.dispatch(message)
                     result = dict(success=True, data=data)
+                    if message.get('action') == 'REPORT_DATA':
+                        # dispatch commits the report before any other connection runs.
+                        report = self.service.store.last_record
                     log.info('request_id=%s action=%s device=%s accepted', request_id, message.get('action'), message.get('device_id'))
                 except asyncio.IncompleteReadError:
                     break
@@ -64,6 +68,11 @@ class SocketServer:
                 result['request_id'] = request_id
                 writer.write((json.dumps(result, ensure_ascii=False, allow_nan=False) + '\n').encode())
                 await writer.drain()
+                if report is not None:
+                    try:
+                        self.service.store.mark_replied(report, self.service.clock())
+                    except Exception:
+                        log.exception('Could not record Socket reply timestamp')
                 if close:
                     break
         except (ConnectionError, OSError):

@@ -92,7 +92,14 @@ def test_concurrent_and_bounded_history(env):
     _, c, port, _=env
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures=[pool.submit(send,port,report()),pool.submit(send,port,report('rain-01',{'rainfall_rate':2.5}))]
-        assert all(f.result()['success'] for f in futures)
+        replies = [f.result() for f in futures]
+    records = {r['device_id']: r for r in c.get('/api/v1/reports').json()['data']['reports']}
+    for reply in replies:
+        assert reply['success']
+        record = records[reply['data']['device_id']]
+        assert record['request_id'] == reply['request_id']
+        assert datetime.fromisoformat(record['received_at']) == datetime.fromisoformat(reply['data']['received_at'])
+        assert datetime.fromisoformat(record['reply_sent_at']) >= datetime.fromisoformat(record['received_at'])
     assert c.get('/api/v1/dashboard').json()['data']['summary']['online_devices']==2
     for _ in range(101):
         send(port,report())

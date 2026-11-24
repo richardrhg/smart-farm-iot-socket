@@ -3,12 +3,89 @@ import argparse
 import json
 import math
 import os
-from .cwa import CWAProvider, WeatherUnavailable, load_env
-from .simulation import FarmSimulation, SampleHold
 import socket
 import time
 import uuid
 from datetime import datetime, timezone
+
+from .cwa import CWAProvider, DATASETS, WeatherUnavailable, load_env
+from .scenario_feed import ScenarioFeed
+from .scenario_profiles import device_readings, frame, soil_temperature
+from .simulation import FarmSimulation
+
+
+DEVICE_GROUPS = {'a': ('soil-01', 'weather-01'), 'b': ('rain-01', 'irrigation-01')}
+CWA_DEVICES = {'weather-01': 'weather', 'rain-01': 'rain'}
+
+
+def samples(args, simulator, provider, scenario):
+    live_profile = scenario is None or scenario['profile'] == 'normal'
+    observations = {
+        name: provider.snapshot(name) if provider and live_profile else None for name in DATASETS
+    }
+    weather = observations['weather']['readings'] if observations['weather'] else None
+    if scenario:
+        readings = device_readings(frame(scenario['profile'], scenario['baseline'], scenario['elapsed_seconds']), weather)
+    else:
+        rain = observations['rain']
+        context = dict(
+            weather=weather or dict(air_temperature=simulator.air, relative_humidity=simulator.humidity),
+            rain=rain['readings'] if rain else dict(rainfall_past_hour=0),
+        ) if weather or rain else None
+        readings = simulator.step(context)
+        if weather:
+            readings['soil-01']['soil_temperature'] = soil_temperature(weather['air_temperature'])
+
+    tags = dict(scenario=scenario['name'], scenario_revision=scenario['revision']) if scenario else {}
+    sampled_at = datetime.now(timezone.utc).isoformat()
+    for device in ('soil-01',) if args.invalid else DEVICE_GROUPS[args.client]:
+        measurement = CWA_DEVICES.get(device)
+        observed = observations.get(measurement)
+        if measurement and args.source == 'cwa' and live_profile:
+            if not observed:
+                continue
+            data = observed['readings']
+            source = {key: value for key, value in observed.items() if key != 'readings'}
+            source.update(kind='cwa', dataset=DATASETS[measurement], sample_interval_seconds=600,
+                          measurement='weather' if measurement == 'weather' else 'past_hour_precipitation')
+        else:
+            data = readings[device]
+            source = dict(kind='simulated', sampled_at=sampled_at,
+                          sample_interval_seconds=max(1, math.ceil(args.interval)),
+                          basis='simulated_weather')
+            if scenario is None:
+                source['simulation_speed'] = args.simulation_speed
+            if device == 'soil-01' and weather:
+                source['basis'] = 'government_weather'
+                for key in ('station_id', 'station_name', 'county', 'town', 'observed_at'):
+                    source[key] = observations['weather'][key]
+        if args.invalid:
+            data = {**data, 'soil_moisture': 150}
+        yield device, data, {**source, **tags}
+
+
+def exchange(sock, stream, message):
+    print('SEND', json.dumps(message, ensure_ascii=False), flush=True)
+    sock.sendall((json.dumps(message) + '\n').encode())
+    reply = stream.readline(65536)
+    if not reply:
+        raise ConnectionError('Server closed connection')
+    print('RECV', reply.decode().strip(), flush=True)
+
+
+def report(sock, stream, args, simulator, provider, scenario):
+    if args.status:
+        exchange(sock, stream, dict(request_id=str(uuid.uuid4()), action='GET_STATUS', device_id=args.status))
+        return
+    for device, data, source in samples(args, simulator, provider, scenario):
+        exchange(sock, stream, dict(request_id=str(uuid.uuid4()), action='REPORT_DATA', device_id=device,
+                                    field_id=args.field, timestamp=datetime.now(timezone.utc).isoformat(),
+                                    data=data, source=source))
+
+
+def disconnected(args, scenario):
+    return args.client == 'b' and scenario and scenario['name'] == 'disconnect'
+
 
 def main():
     load_env()
@@ -23,66 +100,50 @@ def main():
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--source', choices=['simulated', 'cwa'], default='simulated')
     parser.add_argument('--simulation-speed', type=float, default=1, help='Simulated seconds per real second')
+    parser.add_argument('--scenario-url', default=os.getenv('SCENARIO_URL'),
+                        help='Follow the shared demo scenario from this HTTP endpoint')
     args = parser.parse_args()
     if not math.isfinite(args.interval) or args.interval <= 0:
         parser.error('--interval must be positive')
     if not math.isfinite(args.simulation_speed) or not 0 < args.simulation_speed <= 3600:
         parser.error('--simulation-speed must be in (0, 3600]')
     simulator = FarmSimulation(speed=args.simulation_speed)
-    held = SampleHold(interval=600, simulator=simulator)
     provider = None
-    if args.source == 'cwa':
+    if args.source == 'cwa' and not args.status and not args.invalid:
         try:
             provider = CWAProvider(os.getenv('CWA_API_KEY', ''), os.getenv('CWA_COUNTY', '雲林縣'),
                 os.getenv('CWA_STATION_ID', ''), 600)
-        except (WeatherUnavailable, ValueError) as exc:
-            parser.error(str(exc))
-        provider.start()
-    print(f'Source={args.source}; report interval={args.interval}s; soil/irrigation sample hold=600s; simulation speed={args.simulation_speed}x', flush=True)
+        except WeatherUnavailable:
+            print('CWA observations unavailable; simulated devices continue reporting', flush=True)
+        if provider:
+            if args.once:
+                provider.refresh()
+            else:
+                provider.start()
+    feed = ScenarioFeed(args.scenario_url) if args.scenario_url and not args.status and not args.invalid else None
+    if feed:
+        feed.start()
+    paused = False
+    print(f'Source={args.source}; report interval={args.interval}s; shared scenarios={bool(feed)}', flush=True)
     while True:
+        if disconnected(args, feed.snapshot() if feed else None):
+            if not paused:
+                print('SCENARIO_DISCONNECT Client B', flush=True)
+                paused = True
+            time.sleep(args.interval)
+            continue
         try:
             with socket.create_connection((args.host, args.port), timeout=10) as sock:
+                if paused:
+                    print('SCENARIO_RECONNECT Client B', flush=True)
+                    paused = False
                 with sock.makefile('rb') as stream:
                     while True:
                         cycle_start = time.monotonic()
-                        observation = provider.snapshot() if provider else None
-                        if provider and not observation and not args.status:
-                            print('Waiting for valid CWA observations; no new readings generated', flush=True)
-                            time.sleep(args.interval)
-                            continue
-                        batch = held.sample(observation)
-                        devices = [args.status] if args.status else (['soil-01'] if args.invalid else
-                                   (['soil-01', 'weather-01'] if args.client == 'a' else ['rain-01', 'irrigation-01']))
-                        for device in devices:
-                            if provider and not observation and device in ('weather-01', 'rain-01') and not args.status:
-                                continue
-                            msg = dict(request_id=str(uuid.uuid4()), action='GET_STATUS' if args.status else 'REPORT_DATA', device_id=device)
-                            if not args.status:
-                                data = dict(batch[device])
-                                if args.invalid:
-                                    data['soil_moisture'] = 150
-                                source = dict(kind='simulated', simulation_speed=args.simulation_speed,
-                                    sampled_at=held.sampled_at, sample_interval_seconds=600,
-                                    basis='government_weather' if observation else 'simulated_weather')
-                                if observation and device == 'soil-01':
-                                    source.update(station_id=observation['station_id'], station_name=observation['station_name'],
-                                        county=observation['county'], town=observation['town'],
-                                        observed_at=observation['weather_observed_at'], stale=observation['stale'])
-                                if provider and observation and device in ('weather-01', 'rain-01'):
-                                    is_weather = device == 'weather-01'
-                                    source = dict(kind='cwa', sampled_at=held.sampled_at, sample_interval_seconds=600, station_id=observation['station_id'],
-                                        station_name=observation['station_name'], county=observation['county'], town=observation['town'],
-                                        dataset='O-A0003-001' if is_weather else 'O-A0002-001',
-                                        observed_at=observation['weather_observed_at' if is_weather else 'rain_observed_at'],
-                                        stale=observation['stale'], measurement='weather' if is_weather else 'past_hour_precipitation')
-                                msg['source'] = source
-                                msg.update(field_id=args.field, timestamp=datetime.now(timezone.utc).isoformat(), data=data)
-                            print('SEND', json.dumps(msg, ensure_ascii=False), flush=True)
-                            sock.sendall((json.dumps(msg) + '\n').encode())
-                            reply = stream.readline(65536)
-                            if not reply:
-                                raise ConnectionError('Server closed connection')
-                            print('RECV', reply.decode().strip(), flush=True)
+                        scenario = feed.snapshot() if feed else None
+                        if disconnected(args, scenario):
+                            break
+                        report(sock, stream, args, simulator, provider, scenario)
                         if args.once or args.status or args.invalid:
                             return
                         time.sleep(max(0, args.interval - (time.monotonic() - cycle_start)))

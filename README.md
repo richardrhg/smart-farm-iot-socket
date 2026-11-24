@@ -14,13 +14,13 @@ Docker 建置與兩台 EC2 部署尚未驗證。
 
 ## 系統架構
 
-Client EC2（Docker A、B）→ TCP 5050 → Server EC2（Socket Server → 共用記憶體 → Web API）→ 瀏覽器。
+Client A／B → TCP 5050 → Socket Server → PostgreSQL → HTTP 8000 Web API → 瀏覽器。
 
 - Client A：土壤、氣象；Client B：雨量、灌溉。
 - Server：上報驗證、最新讀數、警示、在線判定、HTTP 查詢。
-- 資料存在記憶體，重啟清除，最近上報紀錄最多保留 100 筆。
-- AWS IoT Core、MQTT、DynamoDB、歷史曲線與遠端控制留到期末。
-- 模擬讀數已加入連續土壤與水位變化；土壤/灌溉為每 10 分鐘取樣一次的課堂近似模型，不代表實際農業預測。
+- 整合展示使用 PostgreSQL 保存逐筆上報。近期上報 API 最多回傳 100 筆，歷史查詢可跨最近 7 天。
+- AWS IoT Core、MQTT 與跨主機正式部署列為後續擴充。
+- 模擬土壤和水箱預設每秒取樣，採用課堂近似模型。氣象署觀測每 10 分鐘查詢一次。
 
 ## 後端目錄（Backend 分支）
 
@@ -57,7 +57,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --log-level info
 - [儀表板 API](http://localhost:8000/api/v1/dashboard)
 - TCP Port：5050。
 
-只使用一個 worker，避免 Socket 與 API 讀取不同記憶體，不要同時啟動多個後端程序。
+只使用一個 worker，讓情境狀態與 TCP 監聽由單一程序管理。
 `.env.example` 是設定範例，本機不會自動讀取 `.env`，需 export 環境變數。
 前端開發時可設定 `export CORS_ORIGINS=http://localhost:5173` 後再啟動 Server。
 
@@ -115,7 +115,7 @@ python -m clients.sim_client --host 127.0.0.1 --invalid
 - 依 dashboard 的 refresh_interval_seconds（目前 1 秒）呼叫 dashboard，避免請求重疊；提供手動重新整理。
 - 顯示載入、錯誤、尚無資料；null 不當成 0。
 - 離線保留最後讀數並標示過期。
-- 最近紀錄為選做，不表示已完成永久歷史儲存。
+- 歷史圖表依時間窗口查詢 PostgreSQL，和即時趨勢使用相同的上報資料。
 
 警示門檻：土壤含水率 <30%、氣溫 >35°C、水位 <20%，僅供課堂模擬。
 
@@ -147,7 +147,7 @@ pip install -r requirements-dev.lock
 python -m pytest tests -q
 ```
 
-28 項測試涵蓋 HTTP、Socket/API 一致性、警示、離線恢復、錯誤不污染資料、TCP 分段/合併、無效 UTF-8、過大訊息、並行 Client、紀錄上限與模擬指令。
+測試涵蓋 HTTP、Socket/API 一致性、警示、離線恢復、錯誤不污染資料、TCP 分段/合併、無效 UTF-8、過大訊息、並行 Client、紀錄上限、氣象快取與情境切換。
 測試需要允許 localhost TCP 連線。Docker 與 EC2 需另行驗證。
 
 後端開發規劃見 [docs/backend-plan.md](docs/backend-plan.md)。
@@ -177,20 +177,24 @@ python -m clients.sim_client --client b --source cwa --interval 1
 - 雨量：O-A0002-001，讀數為 `rainfall_past_hour`（過去一小時累積 mm），不沿用模擬的 `rainfall_rate`（mm/h）。前端需顯示不同標籤，不能用它判斷此刻是否下雨。
 - `reported_at` 是 Client 上報時間；`source.observed_at` 才是官方觀測時間。每秒重送快取不代表官方每秒有新觀測。
 - 每個 Client 背景每 600 秒擷取兩個官方資料集；Socket 每秒傳送，不每秒打外部 API。
-- 異常值/缺值不當成 0；快取遇錯標示 stale。超過 30 分鐘未成功擷取、或觀測本身超過 30 分鐘，停止氣象/雨量上報，讓 Server 後續顯示離線；不假造真實資料。
-- 土壤與灌溉永遠標示 simulated。預設依實際時間計算，每次擷取才更新模擬值（1 倍），`--simulation-speed 1` 使用實際秒數。水箱採 500 L，流量影響水位；低含水率開泵、含水率回升或低水位關泵。
-- 土壤用過去一小時雨量推估平均入滲，屬近似模型。兩個 Client 的虛擬農田狀態獨立，不代表 Client B 的真實幫浦控制回傳給 Client A。
-- 沒有授權碼時，可用 `--source simulated --interval 1` 明確啟動純模擬模式。使用 cwa 模式而未設定 key 會停止並提示，不自動以亂數冒充。
+- 異常值/缺值不當成 0。選定測站後，氣象與雨量分別使用自己的快取；更新失敗時標為 `stale`，觀測或擷取時間超過 30 分鐘後暫停對應上報。土壤與灌溉持續使用模擬值。
+- 有氣象署氣溫時，模擬土壤溫度使用「測站氣溫減 2°C」這個教學假設。資料仍標示 `simulated`，`basis` 為 `government_weather`。
+- 沒有授權碼時，`--source cwa` 仍會上報模擬土壤和水箱；要讓四類設備都使用模擬資料，可明確指定 `--source simulated`。
 
 官方參考：[氣象觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0003-001)、[雨量觀測](https://opendata.cwa.gov.tw/dataset/observation/O-A0002-001)、[API 文件](https://opendata.cwa.gov.tw/dist/opendata-swagger.html)。
 
-## 固定十分鐘取樣模式（目前預設）
+## 展示情境與斷線測試
 
-- 啟動後取得有效政府觀測，產生一組四類設備讀數。
-- 每 600 秒擷取政府資料並重新產生一組農田讀數；期間每 1 秒重送相同感測值。
-- 土壤溫度以「測站氣溫減 2°C」作為教學假設，不是土壤實測或經校準的農業模型。source.kind 仍為 simulated，basis 為 government_weather。
-- 土壤含水率、水位、幫浦及流量也固定到下一次取樣才更新，不再逐秒變化。這是定期取樣模擬，不能宣稱為連續即時感測。
-- 每秒的 request_id、reported_at、received_at 會更新；source.sampled_at 在同一次取樣期間不變，sample_interval_seconds 為 600。
-- 政府原始觀測時間仍是 source.observed_at；政府新發布的數值也可能與上一筆相同。
-- CWA 模式固定 600 秒，忽略 CWA_REFRESH_SECONDS 的其他值；初次或失效時等待有效政府資料，不產生假政府讀數。
-- 純模擬模式也每 600 秒才重算一次。資料庫未啟用，目前最近 100 筆紀錄會含重送的資料。
+在展示環境設定 `MODE=demo` 和私有且非空的 `DEMO_CONTROL_TOKEN`，並讓兩個 Client 使用同一個 `SCENARIO_URL=http://server:8000/api/v1/scenario`（CLI 也可用 `--scenario-url`）。本機與公開首頁都可直接點選情境。Web 代理把控制碼加到後端請求，所有展示頁面同步更新。
+
+| 情境 | 行為 |
+|---|---|
+| 正常 | 政府氣象和雨量保持原值，土壤與水箱以預設一秒間隔模擬上報。 |
+| 下雨 | 逐步提高雨量、濕度、土壤含水率與集雨水箱水位，降低氣溫。 |
+| 乾旱／高溫 | 約 18 秒內降低土壤含水率與水位、提高氣溫，由 Server 原規則檢查偏乾、低水位與高溫。水位降低代表展示中持續用水。 |
+| 澆水 | 接續前一情境的水位、濕度等狀態。幫浦以加速展示耗水、提升土壤含水率，停止後含水率慢慢回落。 |
+| Client B 斷線 | 暫停 Client B 的 TCP 連線約 25 秒，Client A 持續上報，之後自動返回原情境。 |
+
+完整順序可用「正常 → 乾旱約 18 秒 → 澆水 → Client B 斷線」。正常情境約 24 秒內回到起始水位。每筆動畫以實際的 `request_id`、`received_at`、`reply_sent_at` 對照 Client 的 SEND／RECV。
+
+整合用 `compose.local.yaml` 以專案專屬 PostgreSQL volume 保存每筆有效上報。先在本機 `.env` 設定隨機的 `POSTGRES_PASSWORD`，再啟動整合服務。資料庫保留最近 7 天，每 15 分鐘清理逾期紀錄。`/api/v1/reports` 仍只回傳最近最多 100 筆，`/api/v1/history` 依指標、起訖時間查詢。獨立執行 Server 時也可用 `DATABASE_URL` 接入 PostgreSQL，未設定時保留記憶體模式供開發測試。

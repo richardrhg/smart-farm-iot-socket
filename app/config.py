@@ -18,6 +18,8 @@ class Settings:
     socket_port: int = 5050
     max_message_bytes: int = 16384
     cors_origins: tuple[str, ...] = ()
+    demo_control_token: str = ''
+    database_url: str = ''
 
     @property
     def offline_timeout(self):
@@ -32,4 +34,6 @@ class Settings:
                    field_name=os.getenv('FIELD_NAME', '示範農田'), mode=mode,
                    socket_host=os.getenv('SOCKET_HOST', '0.0.0.0'),
                    socket_port=int(os.getenv('SOCKET_PORT', '5050')),
-                   cors_origins=tuple(x.strip() for x in os.getenv('CORS_ORIGINS', '').split(',') if x.strip()))
+                   cors_origins=tuple(x.strip() for x in os.getenv('CORS_ORIGINS', '').split(',') if x.strip()),
+                   demo_control_token=os.getenv('DEMO_CONTROL_TOKEN', ''),
+                   database_url=os.getenv('DATABASE_URL', ''))

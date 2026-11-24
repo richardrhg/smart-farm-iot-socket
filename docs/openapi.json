@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "智慧農田監測平台 API",
-    "description": "HTTP 與 TCP 5050 共用記憶體狀態。只允許一個 worker；重啟資料清除。",
+    "description": "HTTP 與 TCP 5050 共用設備狀態。設定 PostgreSQL 後逐筆保存上報並提供七天歷史。",
     "version": "0.1.0"
   },
   "paths": {
@@ -259,6 +259,57 @@
               "default": "10",
               "title": "Limit"
             }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
           }
         ],
         "responses": {
@@ -291,6 +342,250 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/history": {
+      "get": {
+        "tags": [
+          "Dashboard"
+        ],
+        "summary": "History",
+        "operationId": "history_api_v1_history_get",
+        "parameters": [
+          {
+            "name": "metric",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "soil_moisture",
+                "soil_temperature",
+                "air_temperature",
+                "relative_humidity",
+                "rainfall_rate",
+                "rainfall_past_hour",
+                "tank_level",
+                "flow_rate"
+              ],
+              "type": "string",
+              "title": "Metric"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_History_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenario": {
+      "get": {
+        "tags": [
+          "Demo"
+        ],
+        "summary": "Scenario",
+        "operationId": "scenario_api_v1_scenario_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_Scenario_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Demo"
+        ],
+        "summary": "Change Scenario",
+        "operationId": "change_scenario_api_v1_scenario_post",
+        "parameters": [
+          {
+            "name": "x-demo-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Demo-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenarioCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_Scenario_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "description": "Validation Error",
@@ -448,6 +743,14 @@
             },
             "type": "array",
             "title": "Alerts"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/Scenario"
+          },
+          "history_enabled": {
+            "type": "boolean",
+            "title": "History Enabled",
+            "default": false
           }
         },
         "type": "object",
@@ -461,7 +764,8 @@
           "latest_report_at",
           "summary",
           "devices",
-          "alerts"
+          "alerts",
+          "scenario"
         ],
         "title": "Dashboard"
       },
@@ -673,6 +977,68 @@
         ],
         "title": "Health"
       },
+      "History": {
+        "properties": {
+          "metric": {
+            "type": "string",
+            "title": "Metric"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "bucket_seconds": {
+            "type": "integer",
+            "title": "Bucket Seconds"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metric",
+          "start",
+          "end",
+          "bucket_seconds",
+          "points"
+        ],
+        "title": "History"
+      },
+      "HistoryPoint": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "samples": {
+            "type": "integer",
+            "title": "Samples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "value",
+          "samples"
+        ],
+        "title": "HistoryPoint"
+      },
       "Irrigation": {
         "properties": {
           "tank_level": {
@@ -755,6 +1121,18 @@
             "format": "date-time",
             "title": "Received At"
           },
+          "reply_sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Sent At"
+          },
           "readings": {
             "anyOf": [
               {
@@ -805,13 +1183,160 @@
             },
             "type": "array",
             "title": "Reports"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/Scenario"
+          },
+          "history_enabled": {
+            "type": "boolean",
+            "title": "History Enabled",
+            "default": false
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
           }
         },
         "type": "object",
         "required": [
-          "reports"
+          "reports",
+          "scenario"
         ],
         "title": "Reports"
+      },
+      "Scenario": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "rain",
+              "drought",
+              "watering",
+              "disconnect"
+            ],
+            "title": "Name"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "rain",
+              "drought",
+              "watering"
+            ],
+            "title": "Profile"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "disconnect_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disconnect Until"
+          },
+          "disconnect_seconds_remaining": {
+            "type": "number",
+            "title": "Disconnect Seconds Remaining"
+          },
+          "elapsed_seconds": {
+            "type": "integer",
+            "title": "Elapsed Seconds"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/ScenarioBaseline"
+          },
+          "control_enabled": {
+            "type": "boolean",
+            "title": "Control Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "profile",
+          "revision",
+          "started_at",
+          "disconnect_until",
+          "disconnect_seconds_remaining",
+          "elapsed_seconds",
+          "baseline",
+          "control_enabled"
+        ],
+        "title": "Scenario"
+      },
+      "ScenarioBaseline": {
+        "properties": {
+          "air": {
+            "type": "number",
+            "title": "Air"
+          },
+          "humidity": {
+            "type": "number",
+            "title": "Humidity"
+          },
+          "rain": {
+            "type": "number",
+            "title": "Rain"
+          },
+          "moisture": {
+            "type": "number",
+            "title": "Moisture"
+          },
+          "tank": {
+            "type": "number",
+            "title": "Tank"
+          }
+        },
+        "type": "object",
+        "required": [
+          "air",
+          "humidity",
+          "rain",
+          "moisture",
+          "tank"
+        ],
+        "title": "ScenarioBaseline"
+      },
+      "ScenarioCommand": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "rain",
+              "drought",
+              "watering",
+              "disconnect"
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "ScenarioCommand"
       },
       "Soil": {
         "properties": {
@@ -991,6 +1516,36 @@
               }
             ],
             "title": "Simulation Speed"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "rain",
+                  "drought",
+                  "watering",
+                  "disconnect"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "scenario_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Revision"
           }
         },
         "additionalProperties": false,
@@ -1090,6 +1645,24 @@
         ],
         "title": "Success[Health]"
       },
+      "Success_History_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": true,
+            "title": "Success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/History"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Success[History]"
+      },
       "Success_Reports_": {
         "properties": {
           "success": {
@@ -1107,6 +1680,24 @@
           "data"
         ],
         "title": "Success[Reports]"
+      },
+      "Success_Scenario_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": true,
+            "title": "Success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Scenario"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Success[Scenario]"
       },
       "Summary": {
         "properties": {

@@ -3,6 +3,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY clients/scenario_profiles.py ./clients/scenario_profiles.py
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000 5050
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from copy import deepcopy
 from .config import DEVICES
 from .models import DomainError, validate_readings, validate_time
+from .scenarios import ScenarioState
 from .store import Store
 from .schemas import Source
 from pydantic import ValidationError
@@ -19,11 +20,23 @@ def utcnow():
 class Service:
     def __init__(self, settings, clock=utcnow):
         self.settings, self.clock, self.store = settings, clock, Store()
+        if settings.database_url:
+            from .postgres_store import PostgresStore
+            self.store = PostgresStore(settings.database_url)
+        self.scenario = ScenarioState(clock(), settings.mode == 'demo' and bool(settings.demo_control_token))
 
     def registered(self, device_id):
         if not isinstance(device_id, str) or device_id not in DEVICES:
             raise DomainError('DEVICE_NOT_FOUND', '找不到指定設備', 404)
         return DEVICES[device_id]
+
+    def change_scenario(self, name):
+        now = self.clock()
+        weather, _ = self.device('weather-01', now)
+        source = weather['source'] or {}
+        live_weather = (weather['readings'] if weather['status'] == 'online'
+                        and source.get('kind') == 'cwa' and not source['stale'] else None)
+        return self.scenario.select(name, now, live_weather)
 
     def report(self, message):
         device_id = message.get('device_id')
@@ -47,13 +60,18 @@ class Service:
             except (ValidationError, ValueError, TypeError):
                 raise DomainError('INVALID_REQUEST', '資料來源欄位無效') from None
         now = self.clock()
+        current = self.scenario.current(now)
+        if current['name'] == 'disconnect' and device_id in ('rain-01', 'irrigation-01'):
+            raise DomainError('SCENARIO_DISCONNECTED', 'Client B 正在進行斷線展示')
+        if source and ('scenario_revision' in source or 'scenario' in source):
+            if source.get('scenario_revision') != current['revision'] or source.get('scenario') != current['name']:
+                raise DomainError('SCENARIO_CHANGED', '展示情境已切換，請重新取樣')
         # Observe expiration before replacing old state so recurring alerts get a new start.
         self.device(device_id, now)
         record = dict(request_id=message['request_id'], field_id=self.settings.field_id,
                       device_id=device_id, reported_at=reported_at,
                       received_at=now.isoformat(), readings=readings, source=source)
-        self.store.latest[device_id] = record
-        self.store.reports.appendleft(deepcopy(record))
+        self.store.append(record)
         device, _ = self.device(device_id, now)
         return dict(device_id=device_id, accepted=True, received_at=record['received_at'],
                     alert_codes=device['alert_codes'])
@@ -61,7 +79,11 @@ class Service:
     def device(self, device_id, now=None):
         kind, name = self.registered(device_id)
         now = now or self.clock()
-        record = self.store.latest.get(device_id)
+        record = self.store.get_latest(self.settings.field_id, device_id)
+        source = deepcopy(record.get('source')) if record else None
+        if source and source['kind'] == 'cwa':
+            expired = (now - datetime.fromisoformat(source['observed_at'])).total_seconds() > 1800
+            source['stale'] = source['stale'] or expired
         state = 'never_reported'
         active = []
         if record:
@@ -85,7 +107,7 @@ class Service:
             device_type=kind, status=state, reported_at=record['reported_at'] if record else None,
             received_at=record['received_at'] if record else None,
             readings=deepcopy(record['readings']) if record else None,
-            alert_codes=[a['code'] for a in active], source=deepcopy(record.get('source')) if record else None)
+            alert_codes=[a['code'] for a in active], source=source)
         return device, [dict(device_id=device_id, severity='warning', **a) for a in active]
 
     def dashboard(self):
@@ -94,13 +116,15 @@ class Service:
         devices = [p[0] for p in pairs]
         alerts = [a for _, items in pairs for a in items]
         # Latest report means the most recently accepted report, using server receipt order.
-        latest = self.store.reports[0]['reported_at'] if self.store.reports else None
+        recent = self.store.recent(self.settings.field_id, 1)
+        latest = recent[0]['reported_at'] if recent else None
         return dict(field_id=self.settings.field_id, field_name=self.settings.field_name,
             mode=self.settings.mode, refresh_interval_seconds=1,
             offline_timeout_seconds=self.settings.offline_timeout, server_time=now.isoformat(),
             latest_report_at=latest, summary=dict(total_devices=len(devices),
             online_devices=sum(d['status'] == 'online' for d in devices), alert_count=len(alerts)),
-            devices=devices, alerts=alerts)
+            devices=devices, alerts=alerts, scenario=self.scenario.current(now),
+            history_enabled=bool(self.settings.database_url))
 
     def dispatch(self, message):
         if not isinstance(message, dict):

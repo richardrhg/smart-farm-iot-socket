@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import pytest
 from clients.cwa import CWAProvider, WeatherUnavailable, select_observations
 from clients.simulation import FarmSimulation
@@ -56,8 +56,20 @@ def test_cache_and_sanitized_failure():
     p.refresh()
     assert p.snapshot()['stale'] is True
     assert 'fake-secret' not in p.last_error
-    p.success_time-=1801
+    p.samples['weather']['sampled_at'] = (datetime.now(timezone.utc) - timedelta(seconds=1801)).isoformat()
     assert p.snapshot() is None
+    assert p.snapshot('rain')['stale'] is True
+
+
+def test_one_missing_cwa_measurement_leaves_the_other_available():
+    weather, rain = fixture_payloads()
+    provider = CWAProvider('fake', station_id='TEST01',
+                           fetcher=lambda dataset: weather if dataset == 'O-A0003-001' else rain)
+    weather['records']['Station'][0]['ObsTime'] = {'DateTime': '2020-01-01T00:00:00+08:00'}
+    provider.refresh()
+    assert provider.snapshot('weather') is None
+    assert provider.snapshot('rain')['readings'] == {'rainfall_past_hour': 3.5}
+    assert provider.snapshot('rain')['stale'] is False
 
 
 def test_old_observations_rejected():

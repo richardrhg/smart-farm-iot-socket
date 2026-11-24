@@ -10,4 +10,5 @@ services:
       MODE: ${MODE:-demo}
       SOCKET_PORT: "5050"
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      DEMO_CONTROL_TOKEN: ${DEMO_CONTROL_TOKEN:-}
     restart: unless-stopped
