@@ -180,6 +180,18 @@ export default function Present() {
   const reports = useLatestReports(step.id === 'layers' || step.id === 'tcp');
   const events = useDemoEvents(step.id === 'vote' || step.id === 'react');
   const qr = useQr(PRESENT.voteUrl);
+  // Leave space for packets still in flight after the server closes the round.
+  const phase = step.kind === 'vote' ? events.state?.phase : null;
+  const [landing, setLanding] = useState(false);
+  useEffect(() => {
+    if (!phase || phase === 'idle') setLanding(false);
+    else if (phase === 'open') setLanding(true);
+    else {
+      const timer = setTimeout(() => setLanding(false), 1600);
+      return () => clearTimeout(timer);
+    }
+  }, [phase]);
+  const flight = phase === 'open' || (phase && phase !== 'idle' && landing);
 
   const go = useCallback((delta) => {
     clearTimeout(ending.current);
@@ -266,10 +278,10 @@ export default function Present() {
   const totals = events.state?.totals || { rain: 0, drought: 0 };
   const sum = totals.rain + totals.drought;
   const diagramOpen = step.kind === 'diagram' && sub >= 0;
-  const framed = step.target && !diagramOpen;
+  const framed = step.target && !diagramOpen && !flight;
 
   return (
-    <div className="pr-root" data-step={step.id}>
+    <div className="pr-root" data-step={step.id} data-flight={flight || undefined}>
       {step.kind === 'opening' && (
         <div className={`pr-full pr-opening ${videoState}`}>
           <video
@@ -301,7 +313,7 @@ export default function Present() {
       {framed && !rect && <div className="pr-dim-all" />}
 
       {(step.kind === 'callout' || step.kind === 'vote' || (step.kind === 'diagram' && sub < 0)) && (
-        <aside className="pr-card" key={step.id} style={cardPosition(rect,step.id)} aria-live="polite">
+        <aside className="pr-card" key={step.id} style={flight ? undefined : cardPosition(rect,step.id)} aria-live="polite">
           <h2>{step.title}</h2>
           {step.points && <ul>{step.points.map((p) => <li key={p}>{p}</li>)}</ul>}
           {step.live === 'cloud' && <CloudMove />}
@@ -353,7 +365,7 @@ export default function Present() {
         </aside>
       )}
 
-      {step.kind === 'vote' && <FlyingPackets lastTap={events.lastTap} targetRect={rect} />}
+      {flight && <FlyingPackets lastTap={events.lastTap} />}
 
       {step.kind === 'diagram' && (
         <div className={`pr-full pr-layer-view${diagramOpen ? ' open' : ''}`} aria-hidden={!diagramOpen}>
