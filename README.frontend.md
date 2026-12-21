@@ -89,3 +89,19 @@ src/theme.css            色票（淺色／深色）、版面、動畫
 mock/server.js           零相依的 mock API
 nginx.conf.template      靜態檔、SPA fallback、/api/ 反向代理到 ${API_UPSTREAM}
 ```
+
+## 期末簡報模式
+
+網址加上 `?present=1`（例如 `http://localhost:5173/?present=1`）就會在首頁上疊一層簡報：框出區塊、浮出說明，五層段淡入架構圖。不加參數時完全不載入，平常使用不受影響。程式都在 `src/present/`，原本的元件沒有改動。
+
+| 按鍵 | 作用 |
+| --- | --- |
+| → / 空白 / PageDown | 下一步（簡報筆的翻頁鍵也可以） |
+| ← / PageUp | 上一步 |
+| 點被框起來的區塊 | 下一步 |
+| N | 顯示講稿 |
+| Esc | 暫時隱藏簡報層 |
+| S / E / R | 投票步驟：開始 30 秒、提早結算、重來（第一次要輸入展示控制碼） |
+
+網址參數：`vote=` 投票頁網址（QR Code 用，預設 `/live/vote.html`）、`client=`、`server=` 架構圖上的私有 IP、`deploy=local` 改成單機 Docker 的說法、`seconds=` 投票秒數。
+開場動畫放在 `public/present/opening.mp4`，沒有檔案時會顯示標題卡。投票相關的 API 在後端分支 `feature/live-vote`。
