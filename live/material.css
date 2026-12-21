@@ -1,0 +1,13 @@
+@font-face{font-family:Wen;src:url('files/wenkai-west.woff2') format('woff2');font-weight:700;font-display:swap;unicode-range:U+0000-00FF}
+@font-face{font-family:Wen;src:url('files/wenkai.woff2') format('woff2');font-weight:700;font-display:swap;unicode-range:U+0100-FFFF}
+:root{
+ --pr-kraft:#F3EBDD;--pr-card:#FBF6EC;--pr-ink:#2B2622;--pr-green:#4E8A3A;
+ --pr-rain:#2F7FD8;--pr-dry:#E8742A;--pr-alert:#D64534;--pr-accent:#F4C430;--pr-tcp:#2E7D4F;
+ --pr-shadow:4px 4px 0 #2b262240;
+ --pr-display:Wen,"Noto Sans TC Variable",sans-serif;
+ --pr-mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+ --pr-edge:polygon(.3% .6%,18% .2%,31% .7%,60% 0,80% .4%,99.7% .1%,100% 26%,99.65% 63%,99.9% 99.2%,80% 100%,62% 99.4%,30% 100%,.1% 99.6%,.4% 74%,0 54%);
+ --pr-fiber:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cfilter id='f'%3E%3CfeTurbulence baseFrequency='.65' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath opacity='.23' filter='url(%23f)' d='M0 0h150v150H0z'/%3E%3C/svg%3E");
+
+ --bg:var(--pr-kraft);--cream:var(--pr-ink);--lime:var(--pr-tcp);--dim:#63584c;--rain:var(--pr-rain);--drought:var(--pr-dry);--red:var(--pr-alert);color-scheme:light;
+}
