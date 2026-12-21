@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PRESENT } from './config.js';
 import { STEPS } from './steps.js';
+import Closing from './Closing.jsx';
 import LayerDiagram from './LayerDiagram.jsx';
 import { FlyingPackets, useDemoEvents } from './AudienceLayer.jsx';
 import './present.css';
@@ -48,7 +49,6 @@ function useTargetRect(selector) {
 }
 
 const INTRO_TARGETS = ['.farm-map', '.field-overview'];
-const TREND_TARGETS = ['.history-panel', '.trends .trend:first-child', '.trends'];
 
 function useLatestReports(enabled) {
   const [reports, setReports] = useState([]);
@@ -99,9 +99,9 @@ async function admin(path, token, body) {
 
 function cardPosition(rect, id) {
   const w = window.innerWidth, h = window.innerHeight;
-  const width = Math.min(w - 40, id === 'vote' ? 740 : id === 'tcp' ? 650 : id === 'react' ? 690 : 490);
+  const width = Math.min(w - 40, id === 'vote' ? 740 : id === 'tcp' ? 510 : id === 'react' ? 480 : 490);
   const center = {width, left:(w-width)/2, top:'49%', translate:'0 -50%'};
-  if (!rect) return center;
+  if (!rect || id === 'improve') return center;
   if (rect.dock) return {...center, top:'40%'};
   if (rect.waiting) return {...center, left:Math.max(18,w-width-36)};
   const bottom = rect.top + rect.height, right = rect.left + rect.width;
@@ -111,7 +111,6 @@ function cardPosition(rect, id) {
     const fit = Math.max(Math.min(310, w-40), Math.min(width, available));
     return {left:Math.max(18, rect.left - fit - 28),width:fit,top:'49%',translate:'0 -50%'};
   }
-  if (id === 'improve') return {...center, left:w-width-32};
   if (id === 'tcp') return {...center, left:24};
   if (id === 'vote' || id === 'react') {
     const top = Math.max(18, bottom + 24);
@@ -126,11 +125,38 @@ function cardPosition(rect, id) {
 
 function ReportBox({ report }) {
   if (!report) return <p className="pr-muted">等待下一筆上報…</p>;
-  const msg = { request_id: report.request_id, action: 'REPORT_DATA', device_id: report.device_id, data: report.readings };
+  const device = {
+    'soil-01': '土壤探針', 'weather-01': '氣象站',
+    'rain-01': '雨量計', 'irrigation-01': '灌溉設備',
+  }[report.device_id] || '田間設備';
   return (
     <div className="pr-report">
-      <div><b>Client → Server　TCP 5050</b><code>{JSON.stringify(msg)}{'\\n'}</code></div>
-      <div><b>Server → Client</b><span>同一個 request_id 回覆 accepted{report.reply_sent_at ? `，送出時間 ${new Date(report.reply_sent_at).toLocaleTimeString('zh-TW', { hour12: false })}` : ''}</span></div>
+      <b>{device}</b>
+      <span>上報 →<br />← {report.reply_sent_at ? '已回覆' : '待回覆'}</span>
+      <b>伺服器</b>
+    </div>
+  );
+}
+
+function CloudMove() {
+  return (
+    <div className="pr-move">
+      <div>
+        <svg viewBox="0 0 120 80" aria-hidden="true">
+          <path fill="#324451" d="M12 5 109 3 110 63 11 64Z M0 66H120L112 76 9 75Z"/>
+          <path fill="#cee4ad" d="M19 12 102 11 103 56 18 56Z"/>
+          <path fill="#307747" d="M59 56Q59 47 55 42Q35 43 31 23Q54 20 60 39Q62 18 88 16Q87 40 63 43L64 56Z"/>
+        </svg>
+        本機
+      </div>
+      <span aria-hidden="true">→</span>
+      <div>
+        <svg viewBox="0 0 120 80" aria-hidden="true">
+          <path fill="#edaa27" d="M25 71C-5 70-1 30 24 29C35-7 81-3 88 26C126 22 132 70 98 72Z"/>
+          <path fill="#fff3c9" d="M42 38 60 20 78 38 67 38 67 58 53 58 53 38Z"/>
+        </svg>
+        AWS
+      </div>
     </div>
   );
 }
@@ -147,7 +173,7 @@ export default function Present() {
   const video = useRef(null);
 
   const step = STEPS[index];
-  const focus = step.id === 'intro' ? INTRO_TARGETS : step.id === 'improve' ? TREND_TARGETS : step.target;
+  const focus = step.id === 'intro' ? INTRO_TARGETS : step.target;
   const rect = useTargetRect(focus);
   const ending = useRef(null);
   useEffect(() => () => clearTimeout(ending.current), []);
@@ -228,7 +254,12 @@ export default function Present() {
 
   if (hidden) return <div className="pr-hud pr-hud-hidden">簡報模式已隱藏，按 Esc 回來</div>;
 
-  const voted = events.state?.winner;
+  const milestones = {
+    scenario: events.state?.winner === 'rain' ? '下大雨' : events.state?.winner === 'drought' ? '大乾旱' : '天氣改變',
+    report: '設備上報新讀數',
+    alert: '觸發農田警示',
+    push: '已推播至農夫手機',
+  };
   const soilReport = reports.find((r) => r.device_id === 'soil-01');
   const latestReport = reports[0];
   const notesText = Array.isArray(step.notes) ? step.notes[Math.max(0, sub)] : step.notes;
@@ -271,13 +302,13 @@ export default function Present() {
 
       {(step.kind === 'callout' || step.kind === 'vote' || (step.kind === 'diagram' && sub < 0)) && (
         <aside className="pr-card" key={step.id} style={cardPosition(rect,step.id)} aria-live="polite">
-          <span className="pr-time">{step.time}</span>
-          <h2>{step.kind === 'diagram' ? '點「最後接收」看這筆封包' : step.title}</h2>
+          <h2>{step.title}</h2>
           {step.points && <ul>{step.points.map((p) => <li key={p}>{p}</li>)}</ul>}
+          {step.live === 'cloud' && <CloudMove />}
           {step.live === 'report' && <ReportBox report={latestReport} />}
           {step.live === 'events' && (
             <ol className="pr-log">
-              {events.log.map(l => <li key={l.kind} className={l.kind}>{l.text}</li>)}
+              {events.log.map(l => <li key={l.kind} className={l.kind}>{milestones[l.kind]}</li>)}
               {!events.log.length && <li className="pr-muted">等待平台事件…</li>}
             </ol>
           )}
@@ -293,7 +324,7 @@ export default function Present() {
               <p className="pr-muted">
                 {events.state?.tie_break && '平手抽籤　'}
                 {events.state?.phase === 'error' ? '情境切換失敗' : events.state?.phase === 'open' ? '投票中　剩 ' + events.left + ' 秒' : events.state?.winner
-                  ? `${events.state.phase === 'applied' ? '平台已套用' : '結果'}：${events.state.winner === 'rain' ? '下大雨' : '大乾旱'}` : '按 S 開始 ' + PRESENT.voteSeconds + ' 秒'}
+                  ? `${events.state.phase === 'applied' ? '平台已套用' : '結果'}：${events.state.winner === 'rain' ? '下大雨' : '大乾旱'}` : '掃碼選邊，開放後連點'}
                 {!events.connected && '（事件連線中斷，重新連線中）'}
               </p>
               {!token && needsToken && (
@@ -327,20 +358,14 @@ export default function Present() {
       {step.kind === 'diagram' && (
         <div className={`pr-full pr-layer-view${diagramOpen ? ' open' : ''}`} aria-hidden={!diagramOpen}>
           {diagramOpen && <LayerDiagram sub={sub} report={soilReport} />}
-          {diagramOpen && qr && <div className="pr-qr-ticket"><img className="pr-qr-corner" src={qr} alt="投票頁 QR Code，現在可以先掃" /><b>掃碼選邊</b></div>}
+          {diagramOpen && sub > 0 && qr && <div className="pr-qr-ticket"><img className="pr-qr-corner" src={qr} alt="投票頁 QR Code，現在可以先掃" /><b>掃碼選邊</b></div>}
         </div>
       )}
 
       {step.kind === 'closing' && (
-        <div className="pr-full pr-closing"><h1>{events.log.some(line=>line.kind==='push') ? step.title : voted ? '你們的每一次點擊，都改變了農田。' : '智慧農田，讓遠端的變化看得見。'}</h1></div>
+        <Closing count={sum} winner={events.state?.winner} title={step.title} />
       )}
-
-      {notes && (
-        <div className="pr-notes"><b>{step.speaker}</b>{notesText}</div>
-      )}
-      {step.kind !== 'opening' && <div className="pr-hud">
-        {index + 1}/{STEPS.length}　{step.time}　{step.speaker}　· → 下一步　← 上一步　N 講稿　Esc 隱藏
-      </div>}
+      {notes && <div className="pr-notes">{notesText}</div>}
     </div>
   );
 }

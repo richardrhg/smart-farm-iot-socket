@@ -1,6 +1,6 @@
 # 智慧農田｜第 21 組簡報模式
 
-從 `feature/present-mode-v2` 的 `bdb7645` 整合。首頁原有的 `src/main.jsx` 會在網址含 `?present=1` 時載入 `src/present/Present.jsx`。一般首頁不會載入簡報層。全程使用平台首頁，無獨立的投影頁。
+剪紙簡報第二版從 `feature/astra-visuals` 的 `f163445` 分出。首頁原有的 `src/main.jsx` 會在網址含 `?present=1` 時載入 `src/present/Present.jsx`。一般首頁不會載入簡報層。全程使用平台首頁，無獨立的投影頁。
 
 ## 檔案位置
 
@@ -8,7 +8,9 @@
 | --- | --- |
 | `public/present/opening.mp4` | H.264、1920×1080、18 秒。最後 0.8 秒淡到牛皮紙色，播放器在 ended 後淡出。 |
 | `public/present/012.jpg`、`118.jpg` | 開場封面、農夫收尾圖。 |
-| `public/present/wenkai*.woff2`、`fonts.css`、`files/` | 霞鶩文楷 TC、Noto Sans TC 與授權。 |
+| `public/present/Chiron.woff2`、`Fraunces.woff2` | 投影用 Chiron GoRound TC 圓體和 Fraunces 數字，取自 Google Fonts，依簡報用字製作離線子集。 |
+| `public/present/chirongoroundtc-OFL.txt`、`fraunces-OFL.txt` | 上述字型的授權。新增字元可由 `fonts.css` 和 `files/` 的 Noto Sans TC 補足。 |
+| `src/present/Closing.jsx`、`field.js` | 本輪點擊總數、農夫原句、每秒 12 格的田間動畫。 |
 | `src/present/Present.jsx` | 播放與轉場、追蹤框選區域、說明卡、即時上報收據、QR Code、拔河條、投票控制及快捷鍵。 |
 | `src/present/present.css` | 簡報的剪紙外觀、框線、紙條、色票、信封及定格動畫。 |
 | `src/present/steps.js` | 8 段流程、首頁選擇器、說明文字及講稿。 |
@@ -32,6 +34,12 @@
 ## 操作
 
 - 按 →、Page Down、空白鍵或點開場標題開始。播完自動露出首頁，接著按 → 或點框選區域。← 或 Page Up 返回，N 顯示講稿，Esc 隱藏或還原簡報層。
-- 點「最後接收」展開架構圖，再逐層前進。深綠信封代表設備的 TCP 5050 上報。藍橘標籤代表觀眾每 400 毫秒彙整一次的 HTTP 點擊。
+- 點「最後接收」先看獨立架構頁。再按 → 進入五層頁，逐層前進，最後對照手機投票。深綠信封代表設備的 TCP 5050 上報。藍橘標籤代表觀眾每 400 毫秒彙整一次的 HTTP 點擊。
 - 到投票步驟按 S 開始 30 秒、E 提早結束、R 重設。結算後按 → 觀看情境、讀數、警示與推播。SSE 中斷時可輪詢狀態，離線期間漏掉的事件不會回放。
 - 兩支觀眾手機請使用不同裝置或獨立的瀏覽器環境。同一個瀏覽器的分頁沿用相同 client_id。
+
+## 第二版的圖片與結尾
+
+- AWS 架構頁目前沿用既有系統總覽。正式圖放到 `src/present/aws-architecture.png` 後重新建置即可替換，也支援同名 SVG、WebP 或 JPG，只放一張。使用預設 `/?present=1` 查看。指定 `deploy=local` 或 `deploy=loopback` 仍會顯示對應的本機架構。
+- 五層頁以最近一次土壤含水率代表上報資料，技術細節可按 N 查看。時間和講者資訊已移除。
+- 結算後從情境頁往前，先看上雲改進，再進片尾。片尾使用最後一次收到的雨、旱點擊數總和，不再呼叫投票 API。2.4 秒後顯示農夫與原句，5.5 秒後回到農田。大雨時疏通水溝，乾旱時澆水。未投票預演顯示 0 次，接澆水場景。按 ← 再按 → 可重播。
