@@ -15,7 +15,8 @@ def frame(profile, start, seconds):
     if profile == 'rain':
         air = approach(air, max(-30, min(24, air - 3)), seconds, 12)
         humidity = approach(humidity, max(humidity, 90), seconds, 12)
-        rain = approach(rain, 18, seconds, 5)
+        # 45 mm/h 超過氣象署大雨標準（時雨量 40 mm），讓下雨情境也會觸發警示。
+        rain = approach(rain, 45, seconds, 5)
         soil = approach(soil, max(soil, 64), seconds, 24)
         tank = approach(tank, min(100, tank + 18), seconds, 28)
     elif profile == 'drought':

@@ -12,7 +12,12 @@ RULES = [
     ('soil_moisture', 'LOW_SOIL_MOISTURE', 30, 'lt', '土壤含水率低於模擬門檻'),
     ('air_temperature', 'HIGH_AIR_TEMPERATURE', 35, 'gt', '氣溫高於模擬門檻'),
     ('tank_level', 'LOW_TANK_LEVEL', 20, 'lt', '水箱水位低於模擬門檻'),
+    # 中央氣象署大雨標準：時雨量達 40 毫米；模擬降雨強度以 mm/h 比較。
+    ('rainfall_rate', 'HEAVY_RAIN', 40, 'ge', '降雨強度達大雨標準'),
 ]
+
+def exceeds(value, threshold, op):
+    return {'lt': value < threshold, 'gt': value > threshold, 'ge': value >= threshold}[op]
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -24,6 +29,8 @@ class Service:
             from .postgres_store import PostgresStore
             self.store = PostgresStore(settings.database_url)
         self.scenario = ScenarioState(clock(), settings.mode == 'demo' and bool(settings.demo_control_token))
+        # Called with (record, reply data) after each accepted REPORT_DATA reply is written.
+        self.report_listeners = []
 
     def registered(self, device_id):
         if not isinstance(device_id, str) or device_id not in DEVICES:
@@ -95,7 +102,7 @@ class Service:
             else:
                 for key, code, threshold, op, text in RULES:
                     value = record['readings'].get(key)
-                    if value is not None and (value < threshold if op == 'lt' else value > threshold):
+                    if value is not None and exceeds(value, threshold, op):
                         started = self.store.alert_started.get((device_id, code), record['received_at'])
                         active.append(dict(code=code, value=value, threshold=threshold, message=text, detected_at=started))
         for key in list(self.store.alert_started):

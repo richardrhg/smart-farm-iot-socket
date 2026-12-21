@@ -3,6 +3,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY live ./live
 COPY clients/scenario_profiles.py ./clients/scenario_profiles.py
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000 5050
