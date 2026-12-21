@@ -1,4 +1,4 @@
-// 每一步：框哪個區塊（target 是 CSS 選擇器）、浮出的說明（title、points），
+// 每一步：框哪個區塊（target 是 CSS 選擇器；陣列表示依序找第一個存在的）、浮出的說明（title、points），
 // 以及講者的講稿（notes，按 N 顯示）。時間照 5 分鐘流程表。
 export const STEPS = [
   {
@@ -33,7 +33,7 @@ export const STEPS = [
     // 子步驟：0 總覽與封包移動，1–5 逐層，6 對照台下投票
     sub: 7,
     notes: [
-      '我們用剛剛觸發警示的那一筆來看：土壤探針的這次上報。（點「最後上報」）',
+      '我們用剛剛觸發警示的那一筆來看：土壤探針的這次上報。（點「最後接收」）',
       '應用層：這是我們自己定的協定，一行 UTF-8 JSON，最後一個換行。action 是 REPORT_DATA，request_id 讓回覆能對上這一筆。',
       '傳輸層：用 TCP，目的連接埠 5050，來源埠由作業系統分配。連線建立一次就一直用，TCP 保證不掉、不亂序。',
       '網路層：IP 封包，從 Client EC2 的私有 IP 送到 Server EC2 的私有 IP，在同一個 VPC 裡路由；Security Group 只讓 Client 連 5050。',
@@ -65,7 +65,8 @@ export const STEPS = [
     kind: 'vote',
     time: '2:55–3:40',
     speaker: '講者 4 操作、講者 1 主持',
-    target: '.scenario-control',
+    // 線上首頁的情境控制是右下角固定的按鈕；舊版是一整塊面板。
+    target: ['.scenario-dock', '.scenario-control'],
     title: '換你決定天氣',
     notes:
       '現在換大家：掃 QR Code，選下大雨或大乾旱，然後一直點！每一下都會變成一個 HTTP 封包從台下飛進我們的平台。（按 S 開始 30 秒）……時間到！',
@@ -75,7 +76,8 @@ export const STEPS = [
     kind: 'callout',
     time: '3:40–4:35',
     speaker: '講者 4 操作、講者 3 解說',
-    target: '.alerts',
+    // 有警示時才會出現 .alerts，沒有就框設備卡片。
+    target: ['.alerts', 'section[aria-label="設備"]'],
     title: '平台怎麼反應',
     live: 'events',
     points: [
@@ -91,7 +93,7 @@ export const STEPS = [
     kind: 'callout',
     time: '4:35–4:50',
     speaker: '講者 1',
-    target: '.trends',
+    target: ['.history-panel', '.trends'],
     title: '相較第一次作業的改進',
     points: [
       '接上氣象署即時觀測',

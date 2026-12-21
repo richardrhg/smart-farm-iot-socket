@@ -7,14 +7,25 @@ import './present.css';
 
 const TOKEN_KEY = 'farm21-demo-token';
 
+// target 可以是一個選擇器或一串備選，回傳第一個找得到的元素。
+function findTarget(target) {
+  if (!target) return null;
+  for (const sel of [].concat(target)) {
+    const el = document.querySelector(sel);
+    if (el) return el;
+  }
+  return null;
+}
+
 function useTargetRect(selector) {
   const [rect, setRect] = useState(null);
+  const key = selector ? [].concat(selector).join('|') : '';
   useEffect(() => {
     if (!selector) { setRect(null); return undefined; }
     let raf;
     let last = '';
     const tick = () => {
-      const el = document.querySelector(selector);
+      const el = findTarget(selector);
       const r = el?.getBoundingClientRect();
       const key = r ? `${r.left|0},${r.top|0},${r.width|0},${r.height|0}` : '';
       if (key !== last) { last = key; setRect(r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null); }
@@ -22,7 +33,8 @@ function useTargetRect(selector) {
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [selector]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
   return rect;
 }
 
@@ -164,7 +176,7 @@ export default function Present() {
   useEffect(() => {
     if (!step.target || hidden) return undefined;
     const onClick = (e) => {
-      const el = document.querySelector(step.target);
+      const el = findTarget(step.target);
       if (el && el.contains(e.target)) { e.preventDefault(); e.stopPropagation(); forward(); }
     };
     document.addEventListener('click', onClick, true);
@@ -173,7 +185,8 @@ export default function Present() {
 
   useEffect(() => {
     if (!step.target) return;
-    document.querySelector(step.target)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const el = findTarget(step.target);
+    if (el && getComputedStyle(el).position !== 'fixed') el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [step.target]);
 
   if (hidden) return <div className="pr-hud pr-hud-hidden">簡報模式已隱藏，按 Esc 回來</div>;
@@ -217,7 +230,7 @@ export default function Present() {
       {(step.kind === 'callout' || step.kind === 'vote' || (step.kind === 'diagram' && sub < 0)) && (
         <aside className="pr-card" style={cardPosition(rect)} aria-live="polite">
           <span className="pr-time">{step.time}</span>
-          <h2>{step.kind === 'diagram' ? '點「最後上報」看這筆封包' : step.title}</h2>
+          <h2>{step.kind === 'diagram' ? '點「最後接收」看這筆封包' : step.title}</h2>
           {step.points && <ul>{step.points.map((p) => <li key={p}>{p}</li>)}</ul>}
           {step.live === 'report' && <ReportBox report={latestReport} />}
           {step.live === 'events' && (
