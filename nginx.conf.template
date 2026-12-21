@@ -24,6 +24,31 @@ server {
         add_header Cache-Control "no-store" always;
     }
 
+    # 期末 Live Demo：主持人控制投票，和情境控制一樣只收本站送出的請求，控制碼由 nginx 帶上。
+    location ^~ /api/v1/demo/admin/ {
+        if ($scenario_origin != $demo_origin) { return 403; }
+        client_max_body_size 4k;
+        proxy_pass ${API_UPSTREAM};
+        proxy_set_header X-Demo-Token "${DEMO_CONTROL_TOKEN}";
+        add_header Cache-Control "no-store" always;
+    }
+
+    # 大螢幕的即時事件流（SSE）：不能緩衝，連線要能保持很久。
+    location = /api/v1/demo/events {
+        proxy_pass ${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+    }
+
+    # 手機投票頁（靜態檔由後端的 /live/ 提供）
+    location /live/ {
+        proxy_pass ${API_UPSTREAM};
+        proxy_set_header Host $host;
+    }
+
     # API：原路徑轉給後端（API_UPSTREAM 結尾不要加斜線）
     location /api/ {
         proxy_pass ${API_UPSTREAM};

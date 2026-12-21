@@ -73,7 +73,7 @@ function useQr(url) {
 async function admin(path, token, body) {
   const res = await fetch(`/api/v1/demo/admin/${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Demo-Token': token },
+    headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Demo-Token': token } : {}) },
     body: JSON.stringify(body || {}),
   });
   const json = await res.json().catch(() => null);
@@ -146,10 +146,9 @@ export default function Present() {
   }, [step, sub, go]);
 
   const runAdmin = useCallback(async (path, body) => {
-    const t = token;
-    if (!t) { setAdminMsg('先在下方輸入展示控制碼'); return; }
+    // 透過 nginx 時控制碼由伺服器帶上；直接連後端（開發時）才需要輸入。
     try {
-      await admin(path, t, body);
+      await admin(path, token, body);
       setAdminMsg(path === 'start' ? '投票開始' : path === 'close' ? '已結算' : '已重來，情境回到正常');
     } catch (e) {
       setAdminMsg(e.message);
@@ -252,7 +251,7 @@ export default function Present() {
                   ? `結果：${events.state.winner === 'rain' ? '下大雨' : '大乾旱'}` : '按 S 開始 30 秒'}
                 {!events.connected && '（事件連線中斷，重新連線中）'}
               </p>
-              {!token && (
+              {!token && adminMsg.includes('控制碼') && (
                 <input
                   type="password"
                   placeholder="展示控制碼"
