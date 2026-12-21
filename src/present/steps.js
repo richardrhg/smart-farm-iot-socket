@@ -3,7 +3,12 @@ export const STEPS = [
   {
     id: 'opening',
     kind: 'opening',
-    notes: '動畫結束後自動回到首頁。',
+    notes: '動畫結束後停在首頁。準備好再按 → 開始報告。',
+  },
+  {
+    id: 'browse',
+    kind: 'browse',
+    // No target or timer. The dashboard owns all pointer interactions.
   },
   {
     id: 'intro',
@@ -18,8 +23,8 @@ export const STEPS = [
     kind: 'diagram',
     target: '#device-soil-01 .device-meta',
     title: '點「最後接收」看這筆封包',
-    // 0 獨立架構頁，1–5 五層逐步封裝，6 對照手機投票
-    sub: 7,
+    // 0 獨立架構頁，1–5 送出，6–10 接收，11 對照手機投票
+    sub: 12,
     notes: [
       '點「最後接收」，看土壤探針的讀數如何從 Client A 送到伺服器。',
       '應用層用自訂協定。一行 UTF-8 JSON，以換行結尾。action 是 REPORT_DATA，Server 回覆同一個 request_id。',
@@ -27,6 +32,11 @@ export const STEPS = [
       '網路層從 Client EC2 私有 IP 送往 Server EC2 私有 IP，在 VPC 內路由。Security Group 只讓 Client 連 5050。',
       '資料連結層包成乙太網路訊框，透過 ARP 找到下一跳的 MAC，由 AWS 虛擬網路轉送。',
       '實體層將位元串流轉成資料中心光纖和網路線上的光與電訊號。',
+      '接收端從訊號還原位元。實體層負責轉換訊號，不會另加標頭。單機預演在記憶體內傳遞。',
+      '乙太網路介面檢查訊框與 FCS，取出 IP 封包。這裡示意實體鏈路，雲端虛擬網卡不一定看得到 FCS。',
+      '目的主機確認目的 IP，依 IP 標頭中的協定欄位，把資料交給 TCP。',
+      'TCP 檢查並按序重組位元組，送到對應的連線。一次讀取不一定剛好是一筆上報。',
+      '伺服器讀到換行才解析 JSON，驗證讀數，再用相同的 request_id 回覆。',
       '手機透過 Wi-Fi 和網際網路投票。HTTP 和設備協定都走 TCP，應用層格式和目的埠不同。',
     ],
   },

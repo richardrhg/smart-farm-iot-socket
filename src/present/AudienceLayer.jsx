@@ -111,10 +111,12 @@ function flightPath(side, lane) {
 function launch(root, side, taps, lane) {
   const envelope = document.createElement('div');
   envelope.className = 'pr-pkt ' + side;
+  const route = document.createElement('span');
+  route.textContent = 'HTTP POST /tap';
   const stamp = document.createElement('b');
   stamp.textContent = '+' + taps;
   if (taps >= 1000) stamp.dataset.wide = '';
-  envelope.append(document.createElement('i'), stamp);
+  envelope.append(document.createElement('i'), route, stamp);
   root.append(envelope);
   const flight = envelope.animate(flightPath(side, lane), {
     duration: FLIGHT_MS, easing: 'steps(24, end)', fill: 'both',

@@ -22,23 +22,28 @@ function useTargetRect(selector) {
   const [rect, setRect] = useState(null);
   useEffect(() => {
     if (!selector) { setRect(null); return; }
-    let raf, previous, anchor;
+    let raf, previous, anchor, stripHeight;
     const tick = () => {
       const el = findTarget(selector);
-      if (el && el !== anchor && getComputedStyle(el).position !== 'fixed') {
-        if (el.matches('.alerts,.scenario-control')) {
+      const strip = document.querySelector('.pr-event-strip');
+      const offset = strip ? strip.offsetHeight + 32 : 0;
+      if (el && (el !== anchor || stripHeight !== offset) && getComputedStyle(el).position !== 'fixed') {
+        if (strip) {
+          window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - offset, behavior: 'instant' });
+        } else if (el.matches('.alerts,.scenario-control')) {
           window.scrollTo({top:Math.max(0, window.scrollY + el.getBoundingClientRect().top - 36),behavior:'instant'});
         } else {
           el.scrollIntoView({block:'center', behavior:'instant'});
         }
       }
+      stripHeight = offset;
       anchor = el;
       const r = el?.getBoundingClientRect();
       const key = r ? [r.left,r.top,r.width,r.height].map(Math.round).join(',') : '';
       if (key !== previous) {
         previous = key;
         setRect(r ? { left:r.left, top:r.top, width:r.width, height:r.height,
-          dock:el.matches('.scenario-dock'), waiting:el.matches('section[aria-label="設備"]') } : null);
+          dock:el.matches('.scenario-dock') } : null);
       }
       raf = requestAnimationFrame(tick);
     };
@@ -99,11 +104,10 @@ async function admin(path, token, body) {
 
 function cardPosition(rect, id) {
   const w = window.innerWidth, h = window.innerHeight;
-  const width = Math.min(w - 40, id === 'vote' ? 740 : id === 'tcp' ? 510 : id === 'react' ? 480 : 490);
+  const width = Math.min(w - 40, id === 'vote' ? 740 : id === 'tcp' ? 510 : 490);
   const center = {width, left:(w-width)/2, top:'49%', translate:'0 -50%'};
   if (!rect || id === 'improve') return center;
   if (rect.dock) return {...center, top:'40%'};
-  if (rect.waiting) return {...center, left:Math.max(18,w-width-36)};
   const bottom = rect.top + rect.height, right = rect.left + rect.width;
   const midpoint = Math.max(22, Math.min(rect.top, h - 415));
   if (id === 'intro') {
@@ -112,7 +116,7 @@ function cardPosition(rect, id) {
     return {left:Math.max(18, rect.left - fit - 28),width:fit,top:'49%',translate:'0 -50%'};
   }
   if (id === 'tcp') return {...center, left:24};
-  if (id === 'vote' || id === 'react') {
+  if (id === 'vote') {
     const top = Math.max(18, bottom + 24);
     const room = h - top - 44;
     if (room < 300 && rect.top > 340) return {width,left:center.left,bottom:h-rect.top+22,maxHeight:rect.top-36};
@@ -174,7 +178,7 @@ export default function Present() {
 
   const step = STEPS[index];
   const focus = step.id === 'intro' ? INTRO_TARGETS : step.target;
-  const rect = useTargetRect(focus);
+  const rect = useTargetRect(hidden ? null : focus);
   const ending = useRef(null);
   useEffect(() => () => clearTimeout(ending.current), []);
   const reports = useLatestReports(step.id === 'layers' || step.id === 'tcp');
@@ -197,6 +201,7 @@ export default function Present() {
     clearTimeout(ending.current);
     setVideoState('ready');
     const next = Math.max(0, Math.min(STEPS.length - 1, index + delta));
+    if (STEPS[next].kind === 'browse') setNotes(false);
     setSub(delta < 0 && STEPS[next].kind === 'diagram' ? STEPS[next].sub - 1 : -1);
     setIndex(next);
   }, [index]);
@@ -237,6 +242,14 @@ export default function Present() {
       if (e.target instanceof HTMLInputElement || (e.target instanceof HTMLButtonElement && e.target.closest('.pr-controls') && [' ', 'Enter'].includes(e.key))) return;
       if (e.repeat) return;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (step.id === 'browse') {
+        // Leave native dashboard shortcuts, scrolling and link activation alone.
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+            e.target.closest('select,textarea,[contenteditable="true"],[role="slider"]')) return;
+        if (k === 'ArrowRight' || k === 'PageDown') { e.preventDefault(); forward(); }
+        if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); backward(); }
+        return;
+      }
       if (k === 'Escape' || k === 'h') {
         if (step.id === 'opening') { clearTimeout(ending.current); setVideoState('ready'); }
         setHidden(v=>!v); return;
@@ -264,6 +277,7 @@ export default function Present() {
     return () => document.removeEventListener('click', onClick, true);
   }, [step.target, hidden, forward]);
 
+  if (step.kind === 'browse') return null;
   if (hidden) return <div className="pr-hud pr-hud-hidden">簡報模式已隱藏，按 Esc 回來</div>;
 
   const milestones = {
@@ -289,7 +303,7 @@ export default function Present() {
             src={PRESENT.openingVideo}
             playsInline
             onEnded={() => {
-              document.querySelector('.farm-map')?.scrollIntoView({behavior:'instant',block:'center'});
+              window.scrollTo({ top: 0, behavior: 'instant' });
               setVideoState('fading');
               ending.current = setTimeout(() => go(1), 460);
             }}
@@ -312,18 +326,22 @@ export default function Present() {
       )}
       {framed && !rect && <div className="pr-dim-all" />}
 
-      {(step.kind === 'callout' || step.kind === 'vote' || (step.kind === 'diagram' && sub < 0)) && (
+      {step.live === 'events' && (
+        <aside className="pr-event-strip" aria-live="polite">
+          <h2>{step.title}</h2>
+          <ol className="pr-log">
+            {events.log.map(l => <li key={l.kind} className={l.kind}>{milestones[l.kind]}</li>)}
+            {!events.log.length && <li className="pr-muted">等待平台事件…</li>}
+          </ol>
+        </aside>
+      )}
+
+      {((step.kind === 'callout' && step.live !== 'events') || step.kind === 'vote' || (step.kind === 'diagram' && sub < 0)) && (
         <aside className="pr-card" key={step.id} style={flight ? undefined : cardPosition(rect,step.id)} aria-live="polite">
           <h2>{step.title}</h2>
           {step.points && <ul>{step.points.map((p) => <li key={p}>{p}</li>)}</ul>}
           {step.live === 'cloud' && <CloudMove />}
           {step.live === 'report' && <ReportBox report={latestReport} />}
-          {step.live === 'events' && (
-            <ol className="pr-log">
-              {events.log.map(l => <li key={l.kind} className={l.kind}>{milestones[l.kind]}</li>)}
-              {!events.log.length && <li className="pr-muted">等待平台事件…</li>}
-            </ol>
-          )}
           {step.kind === 'vote' && (
             <div className="pr-vote">
               {qr ? <img src={qr} alt="投票頁 QR Code" /> : <p className="pr-muted">{PRESENT.voteUrl}</p>}

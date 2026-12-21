@@ -1,49 +1,48 @@
+import { useEffect, useState } from 'react';
 import { PRESENT } from './config.js';
 
-// 五層拆解：由上（應用層）往下包，一層一層加上標頭。
 const loopback = PRESENT.deploy === 'loopback';
+const aws = PRESENT.deploy === 'aws';
+// Each action names the outgoing or incoming data unit. The physical layer
+// changes the representation of bits without adding another protocol header.
 const LAYERS = [
   {
     key: 'app',
     name: '應用層',
-    detail: '自訂協定上報讀數，伺服器按相同編號回覆',
+    send: ['訊息', '讀數寫成一行 JSON，以換行分隔'],
+    receive: ['讀數', '按換行分筆，解析 JSON，依編號回覆'],
   },
   {
     key: 'tcp',
     name: '傳輸層',
+    send: ['TCP 區段', '加上 TCP 標頭，標記連接埠與序號'],
+    receive: ['位元組串流', '移除 TCP 標頭，按序重組資料'],
     label: 'TCP　來源埠（系統分配）→ 目的埠 5050',
-    detail: '共用一條連線，靠序號、確認與重傳依序交付',
   },
   {
     key: 'ip',
     name: '網路層',
+    send: ['IP 封包', '加上 IP 標頭，指定來源與目的位址'],
+    receive: ['TCP 區段', '確認目的 IP，移除 IP 標頭，交給 TCP'],
     label: () => `IP　${PRESENT.clientIp} → ${PRESENT.serverIp}`,
-    detail: () =>
-      PRESENT.deploy === 'aws'
-        ? '依來源與目的 IP，在 VPC 私有網路傳送'
-        : loopback
-          ? '同一台電腦內經由 127.0.0.1 回送，封包不離開主機。'
-          : '同一台主機的 Docker 網路，用服務名稱找到 Server',
   },
   {
     key: 'link',
     name: '資料連結層',
+    send: loopback
+      ? ['回送介面', '本機回送，不需要乙太網路訊框']
+      : ['乙太網路訊框', aws ? '加上 MAC 標頭與檢查碼，送往下一跳' : '虛擬網卡加上 MAC 標頭，經橋接器轉送'],
+    receive: loopback
+      ? ['IP 封包', '回送介面直接交付 IP 封包']
+      : ['IP 封包', aws ? '檢查訊框，移除標頭與尾端檢查碼' : '虛擬網卡移除訊框標頭，交付 IP 封包'],
     label: loopback ? '本機回送介面' : '乙太網路訊框　來源 MAC → 下一跳 MAC',
-    detail: () =>
-      PRESENT.deploy === 'aws'
-        ? 'EC2 網卡（ENI）的 MAC，由 AWS 虛擬網路轉送；ARP 找到下一跳'
-        : loopback
-          ? '本機回送不經過乙太網路，無須查詢下一跳的 MAC。'
-          : 'Docker 虛擬網卡與橋接器，用 MAC 轉送訊框',
   },
   {
     key: 'phy',
     name: '實體層',
-    label: '訊號傳送　·　位元串流',
-    detail: () =>
-      PRESENT.deploy === 'aws'
-        ? '資料中心裡光纖與網路線上的光與電訊號'
-        : '在主機記憶體內傳遞；跨主機時才是網路線或 Wi-Fi',
+    send: aws ? ['訊號', '把位元轉成光或電訊號送出'] : ['本機傳遞', '透過主機記憶體傳遞，不經實體線路'],
+    receive: aws ? ['位元串流', '從光或電訊號還原位元，交給資料連結層'] : ['本機接收', '從主機記憶體接收資料'],
+    label: aws ? '訊號傳送　·　位元串流' : '主機記憶體內傳遞',
   },
 ];
 
@@ -54,7 +53,6 @@ const diagrams = import.meta.glob('./aws-architecture.{svg,png,webp,jpg}', { eag
 const architecture = Object.values(diagrams)[0];
 
 function Overview({ transport, webPort }) {
-  const aws = PRESENT.deploy === 'aws';
   return (
     <section className="pr-diagram pr-overview" aria-label="系統架構">
       <div className="pr-heading">
@@ -108,45 +106,72 @@ function Overview({ transport, webPort }) {
   );
 }
 
-function Packet({ depth, report }) {
+function Packet({ depth, report, receiving }) {
   // depth 1 = 只有應用層，5 = 包到實體層
   const moisture = report?.readings?.soil_moisture;
   let inner = (
     <div className="pr-reading">
       <i aria-hidden="true" />
       土壤含水率 <strong>{Number.isFinite(moisture) ? moisture + '%' : '等待上報'}</strong>
-      <small>JSON ＋ 換行</small>
+      <small>{depth === 0 ? '已解析' : 'JSON ＋ 換行'}</small>
     </div>
   );
   for (let i = 1; i < Math.min(depth, 5); i += 1) {
     const layer = LAYERS[i];
     inner = (
-      <div className={`pr-wrap pr-${layer.key}${i === depth - 1 ? ' pr-new' : ''}`}>
+      <div className={`pr-wrap pr-${layer.key}${i === depth - 1 && !receiving ? ' pr-new' : ''}`}>
         <span className="pr-head">{text(layer.label)}</span>
         {inner}
       </div>
     );
   }
-  return <div className={`pr-packet${depth >= 5 ? ' pr-signal' : ''}`}>{inner}</div>;
+  // At the receiver, peel off the previous outer label to reveal the payload.
+  const removed = receiving && depth > 0 ? LAYERS[depth] : null;
+  return (
+    <div className="pr-packet">
+      {removed && (
+        <div className={`pr-wrap pr-peel pr-${removed.key}`} aria-hidden="true">
+          {text(removed.label)}
+        </div>
+      )}
+      {inner}
+    </div>
+  );
 }
 
 export default function LayerDiagram({ sub, report }) {
-  const layer = sub >= 1 && sub <= 5 ? LAYERS[sub - 1] : null;
-  const votePath = sub === 6;
+  // Follow one actual reading through both stacks even as the live farm updates.
+  const [sample, setSample] = useState(report);
+  useEffect(() => {
+    if (!sample && report) setSample(report);
+  }, [report, sample]);
+  const votePath = sub === 2 * LAYERS.length + 1;
+  const receiving = !votePath && sub > LAYERS.length;
+  const active = receiving ? 2 * LAYERS.length - sub : sub - 1;
+  const layer = LAYERS[active];
+  const [unit, action] = layer ? (receiving ? layer.receive : layer.send) : [];
   const url = new URL(PRESENT.voteUrl, location.href);
   const transport = url.protocol === 'https:' ? 'HTTPS' : 'HTTP';
   const webPort = url.port || (transport === 'HTTPS' ? '443' : '80');
   if (sub === 0) return <Overview transport={transport} webPort={webPort} />;
   return (
-    <section className="pr-diagram pr-detail" aria-label="五層封裝">
+    <section className="pr-diagram pr-detail" aria-label="五層封裝與解封裝">
       <div className="pr-heading">
         <b>智慧農田</b>
         <h2>一筆上報怎麼走過五層</h2>
+        {!votePath && (
+          <span className={`pr-direction${receiving ? ' receiving' : ''}`}>
+            {receiving ? 'Server　↑ 解封裝' : 'Client A　↓ 封裝'}
+          </span>
+        )}
       </div>
       <div className="pr-layers">
         <ol className="pr-stack">
           {LAYERS.map((l, i) => (
-            <li key={l.key} className={`${sub - 1 === i ? 'on' : ''}${sub - 1 > i ? ' done' : ''}`}>
+            <li
+              key={l.key}
+              className={`${active === i ? 'on' : ''}${(receiving ? i > active : i < active) ? ' done' : ''}`}
+            >
               <b>{l.name}</b>
             </li>
           ))}
@@ -154,9 +179,11 @@ export default function LayerDiagram({ sub, report }) {
         <div className="pr-explain">
           {layer && (
             <>
-              <h3>{layer.name}</h3>
-              <p>{text(layer.detail)}</p>
-              <Packet depth={sub} report={report} />
+              <h3>
+                {layer.name} <span className="pr-unit">{unit}</span>
+              </h3>
+              <p>{action}</p>
+              <Packet key={sub} depth={receiving ? active : active + 1} report={sample} receiving={receiving} />
             </>
           )}
           {votePath && (
