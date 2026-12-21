@@ -19,24 +19,36 @@ function findTarget(target) {
 
 function useTargetRect(selector) {
   const [rect, setRect] = useState(null);
-  const key = selector ? [].concat(selector).join('|') : '';
   useEffect(() => {
-    if (!selector) { setRect(null); return undefined; }
-    let raf;
-    let last = '';
+    if (!selector) { setRect(null); return; }
+    let raf, previous, anchor;
     const tick = () => {
       const el = findTarget(selector);
+      if (el && el !== anchor && getComputedStyle(el).position !== 'fixed') {
+        if (el.matches('.alerts,.scenario-control')) {
+          window.scrollTo({top:Math.max(0, window.scrollY + el.getBoundingClientRect().top - 36),behavior:'instant'});
+        } else {
+          el.scrollIntoView({block:'center', behavior:'instant'});
+        }
+      }
+      anchor = el;
       const r = el?.getBoundingClientRect();
-      const key = r ? `${r.left|0},${r.top|0},${r.width|0},${r.height|0}` : '';
-      if (key !== last) { last = key; setRect(r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null); }
+      const key = r ? [r.left,r.top,r.width,r.height].map(Math.round).join(',') : '';
+      if (key !== previous) {
+        previous = key;
+        setRect(r ? { left:r.left, top:r.top, width:r.width, height:r.height,
+          dock:el.matches('.scenario-dock'), waiting:el.matches('section[aria-label="設備"]') } : null);
+      }
       raf = requestAnimationFrame(tick);
     };
     tick();
     return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [selector]);
   return rect;
 }
+
+const INTRO_TARGETS = ['.farm-map', '.field-overview'];
+const TREND_TARGETS = ['.history-panel', '.trends .trend:first-child', '.trends'];
 
 function useLatestReports(enabled) {
   const [reports, setReports] = useState([]);
@@ -62,7 +74,7 @@ function useQr(url) {
   useEffect(() => {
     let alive = true;
     import('qrcode')
-      .then((m) => m.toDataURL(url, { margin: 1, width: 320 }))
+      .then((m) => m.toDataURL(url, { margin: 4, width: 768, errorCorrectionLevel:'M' }))
       .then((data) => { if (alive) setSrc(data); })
       .catch(() => {});
     return () => { alive = false; };
@@ -77,20 +89,39 @@ async function admin(path, token, body) {
     body: JSON.stringify(body || {}),
   });
   const json = await res.json().catch(() => null);
-  if (!res.ok || !json?.success) throw new Error(json?.error?.message || `伺服器回應 ${res.status}`);
+  if (!res.ok || !json?.success) {
+    const err = new Error(json?.error?.message || `伺服器回應 ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
   return json.data;
 }
 
-function cardPosition(rect) {
-  if (!rect) return { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' };
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const cardW = Math.min(440, w - 32);
-  const right = rect.left + rect.width + 24;
-  if (right + cardW < w) return { left: right, top: Math.max(16, Math.min(rect.top, h - 360)) };
-  if (rect.left - cardW - 24 > 0) return { left: rect.left - cardW - 24, top: Math.max(16, Math.min(rect.top, h - 360)) };
-  const below = rect.top + rect.height + 16;
-  return { left: Math.max(16, Math.min(rect.left, w - cardW - 16)), top: below + 280 < h ? below : 16 };
+function cardPosition(rect, id) {
+  const w = window.innerWidth, h = window.innerHeight;
+  const width = Math.min(w - 40, id === 'vote' ? 740 : id === 'tcp' ? 650 : id === 'react' ? 690 : 490);
+  const center = {width, left:(w-width)/2, top:'49%', translate:'0 -50%'};
+  if (!rect) return center;
+  if (rect.dock) return {...center, top:'40%'};
+  if (rect.waiting) return {...center, left:Math.max(18,w-width-36)};
+  const bottom = rect.top + rect.height, right = rect.left + rect.width;
+  const midpoint = Math.max(22, Math.min(rect.top, h - 415));
+  if (id === 'intro') {
+    const available = rect.left - 40;
+    const fit = Math.max(Math.min(310, w-40), Math.min(width, available));
+    return {left:Math.max(18, rect.left - fit - 28),width:fit,top:'49%',translate:'0 -50%'};
+  }
+  if (id === 'improve') return {...center, left:w-width-32};
+  if (id === 'tcp') return {...center, left:24};
+  if (id === 'vote' || id === 'react') {
+    const top = Math.max(18, bottom + 24);
+    const room = h - top - 44;
+    if (room < 300 && rect.top > 340) return {width,left:center.left,bottom:h-rect.top+22,maxHeight:rect.top-36};
+    return {width, left:center.left,top, maxHeight:Math.max(245,room)};
+  }
+  if (right+width+48 < w) return {width,left:right+24,top:midpoint};
+  if (rect.left > width+48) return {width,left:rect.left-width-24,top:midpoint};
+  return {...center,top:bottom+20,translate:'0'};
 }
 
 function ReportBox({ report }) {
@@ -98,7 +129,7 @@ function ReportBox({ report }) {
   const msg = { request_id: report.request_id, action: 'REPORT_DATA', device_id: report.device_id, data: report.readings };
   return (
     <div className="pr-report">
-      <div><b>Client → Server　TCP 5050</b><code>{JSON.stringify(msg)}\n</code></div>
+      <div><b>Client → Server　TCP 5050</b><code>{JSON.stringify(msg)}{'\\n'}</code></div>
       <div><b>Server → Client</b><span>同一個 request_id 回覆 accepted{report.reply_sent_at ? `，送出時間 ${new Date(report.reply_sent_at).toLocaleTimeString('zh-TW', { hour12: false })}` : ''}</span></div>
     </div>
   );
@@ -112,23 +143,28 @@ export default function Present() {
   const [videoState, setVideoState] = useState('ready'); // ready | playing | missing
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) || '');
   const [adminMsg, setAdminMsg] = useState('');
+  const [needsToken, setNeedsToken] = useState(false);
   const video = useRef(null);
 
   const step = STEPS[index];
-  const rect = useTargetRect(step.target);
+  const focus = step.id === 'intro' ? INTRO_TARGETS : step.id === 'improve' ? TREND_TARGETS : step.target;
+  const rect = useTargetRect(focus);
+  const ending = useRef(null);
+  useEffect(() => () => clearTimeout(ending.current), []);
   const reports = useLatestReports(step.id === 'layers' || step.id === 'tcp');
   const events = useDemoEvents(step.id === 'vote' || step.id === 'react');
   const qr = useQr(PRESENT.voteUrl);
 
   const go = useCallback((delta) => {
-    setIndex((i) => {
-      const next = Math.max(0, Math.min(STEPS.length - 1, i + delta));
-      setSub(delta < 0 && STEPS[next].kind === 'diagram' ? STEPS[next].sub - 1 : -1);
-      return next;
-    });
-  }, []);
+    clearTimeout(ending.current);
+    setVideoState('ready');
+    const next = Math.max(0, Math.min(STEPS.length - 1, index + delta));
+    setSub(delta < 0 && STEPS[next].kind === 'diagram' ? STEPS[next].sub - 1 : -1);
+    setIndex(next);
+  }, [index]);
 
   const forward = useCallback(() => {
+    if (videoState === 'fading') return;
     if (step.kind === 'opening' && videoState === 'ready') {
       const v = video.current;
       if (v) {
@@ -142,26 +178,34 @@ export default function Present() {
 
   const backward = useCallback(() => {
     if (step.kind === 'diagram' && sub > -1) { setSub((s) => s - 1); return; }
+    if (step.kind === 'opening') { video.current?.pause(); if(video.current)video.current.currentTime=0; }
     go(-1);
   }, [step, sub, go]);
 
   const runAdmin = useCallback(async (path, body) => {
-    // 透過 nginx 時控制碼由伺服器帶上；直接連後端（開發時）才需要輸入。
+    // The v2 proxy supplies the token. Direct API access may require a local token.
     try {
       await admin(path, token, body);
-      setAdminMsg(path === 'start' ? '投票開始' : path === 'close' ? '已結算' : '已重來，情境回到正常');
+      setNeedsToken(false);
+      setAdminMsg(path === 'start' ? '' : path === 'close' ? '已結算' : '已重來，情境回到正常');
     } catch (e) {
       setAdminMsg(e.message);
+      if (e.status === 403) {sessionStorage.removeItem(TOKEN_KEY);setToken('');setNeedsToken(true);setAdminMsg('輸入控制碼後按 Enter，再執行操作');}
     }
   }, [token]);
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target instanceof HTMLInputElement) return;
-      const k = e.key;
+      if (e.target instanceof HTMLInputElement || (e.target instanceof HTMLButtonElement && e.target.closest('.pr-controls') && [' ', 'Enter'].includes(e.key))) return;
+      if (e.repeat) return;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k === 'Escape' || k === 'h') {
+        if (step.id === 'opening') { clearTimeout(ending.current); setVideoState('ready'); }
+        setHidden(v=>!v); return;
+      }
+      if (hidden) return;
       if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); forward(); }
       else if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); backward(); }
-      else if (k === 'Escape' || k === 'h') setHidden((v) => !v);
       else if (k === 'n') setNotes((v) => !v);
       else if (step.id === 'vote' && k === 's') runAdmin('start', { duration_s: PRESENT.voteSeconds });
       else if (step.id === 'vote' && k === 'e') runAdmin('close');
@@ -169,7 +213,7 @@ export default function Present() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [forward, backward, runAdmin, step.id]);
+  }, [forward, backward, runAdmin, step.id, hidden]);
 
   // 點框起來的區塊：在簡報模式中當成「下一步」，不觸發原本的連結。
   useEffect(() => {
@@ -182,14 +226,9 @@ export default function Present() {
     return () => document.removeEventListener('click', onClick, true);
   }, [step.target, hidden, forward]);
 
-  useEffect(() => {
-    if (!step.target) return;
-    const el = findTarget(step.target);
-    if (el && getComputedStyle(el).position !== 'fixed') el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [step.target]);
-
   if (hidden) return <div className="pr-hud pr-hud-hidden">簡報模式已隱藏，按 Esc 回來</div>;
 
+  const voted = events.state?.winner;
   const soilReport = reports.find((r) => r.device_id === 'soil-01');
   const latestReport = reports[0];
   const notesText = Array.isArray(step.notes) ? step.notes[Math.max(0, sub)] : step.notes;
@@ -199,21 +238,25 @@ export default function Present() {
   const framed = step.target && !diagramOpen;
 
   return (
-    <div className="pr-root">
+    <div className="pr-root" data-step={step.id}>
       {step.kind === 'opening' && (
         <div className={`pr-full pr-opening ${videoState}`}>
           <video
             ref={video}
             src={PRESENT.openingVideo}
             playsInline
-            onEnded={() => go(1)}
+            onEnded={() => {
+              document.querySelector('.farm-map')?.scrollIntoView({behavior:'instant',block:'center'});
+              setVideoState('fading');
+              ending.current = setTimeout(() => go(1), 460);
+            }}
             onError={() => setVideoState('missing')}
           />
-          {videoState !== 'playing' && (
-            <div className="pr-title">
+          {['ready','missing'].includes(videoState) && (
+            <button type="button" className="pr-title" onClick={forward}>
               <h1>智慧農田 IoT 監測平台</h1>
-              <p>第 21 組　按 → 開始</p>
-            </div>
+              <p>第 21 組　{videoState === 'missing' ? '找不到影片，按 → 略過' : '按 → 開始'}</p>
+            </button>
           )}
         </div>
       )}
@@ -227,44 +270,53 @@ export default function Present() {
       {framed && !rect && <div className="pr-dim-all" />}
 
       {(step.kind === 'callout' || step.kind === 'vote' || (step.kind === 'diagram' && sub < 0)) && (
-        <aside className="pr-card" style={cardPosition(rect)} aria-live="polite">
+        <aside className="pr-card" key={step.id} style={cardPosition(rect,step.id)} aria-live="polite">
           <span className="pr-time">{step.time}</span>
           <h2>{step.kind === 'diagram' ? '點「最後接收」看這筆封包' : step.title}</h2>
           {step.points && <ul>{step.points.map((p) => <li key={p}>{p}</li>)}</ul>}
           {step.live === 'report' && <ReportBox report={latestReport} />}
           {step.live === 'events' && (
             <ol className="pr-log">
-              {events.log.map((l, i) => <li key={`${i}-${l.text}`} className={l.kind}>{l.text}</li>)}
+              {events.log.map(l => <li key={l.kind} className={l.kind}>{l.text}</li>)}
               {!events.log.length && <li className="pr-muted">等待平台事件…</li>}
             </ol>
           )}
           {step.kind === 'vote' && (
             <div className="pr-vote">
               {qr ? <img src={qr} alt="投票頁 QR Code" /> : <p className="pr-muted">{PRESENT.voteUrl}</p>}
+              <div className="pr-vote-info">
               <div className="pr-tug" aria-label={`下雨 ${totals.rain}，乾旱 ${totals.drought}`}>
                 <span className="rain">下雨 {totals.rain}</span>
                 <div><i style={{ width: `${sum ? (totals.rain / sum) * 100 : 50}%` }} /></div>
                 <span className="drought">{totals.drought} 乾旱</span>
               </div>
               <p className="pr-muted">
-                {events.state?.phase === 'open' ? '投票中' : events.state?.winner
-                  ? `結果：${events.state.winner === 'rain' ? '下大雨' : '大乾旱'}` : '按 S 開始 30 秒'}
+                {events.state?.tie_break && '平手抽籤　'}
+                {events.state?.phase === 'error' ? '情境切換失敗' : events.state?.phase === 'open' ? '投票中　剩 ' + events.left + ' 秒' : events.state?.winner
+                  ? `${events.state.phase === 'applied' ? '平台已套用' : '結果'}：${events.state.winner === 'rain' ? '下大雨' : '大乾旱'}` : '按 S 開始 ' + PRESENT.voteSeconds + ' 秒'}
                 {!events.connected && '（事件連線中斷，重新連線中）'}
               </p>
-              {!token && adminMsg.includes('控制碼') && (
+              {!token && needsToken && (
                 <input
-                  type="password"
-                  placeholder="展示控制碼"
+                  type="password" autoFocus autoComplete="off"
+                  placeholder="展示控制碼，按 Enter 儲存"
                   aria-label="展示控制碼"
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      sessionStorage.setItem(TOKEN_KEY, e.currentTarget.value);
-                      setToken(e.currentTarget.value);
+                    if (e.key === 'Enter' && e.currentTarget.value.trim()) {
+                      e.preventDefault(); e.stopPropagation(); setAdminMsg('');
+                      sessionStorage.setItem(TOKEN_KEY, e.currentTarget.value.trim());
+                      setToken(e.currentTarget.value.trim());
                     }
                   }}
                 />
               )}
               {adminMsg && <p className="pr-muted">{adminMsg}</p>}
+              <div className="pr-controls">
+                <button disabled={events.state?.phase!=='idle'} onClick={()=>runAdmin('start',{duration_s:PRESENT.voteSeconds})}>S 開始</button>
+                <button disabled={events.state?.phase!=='open'} onClick={()=>runAdmin('close')}>E 結束</button>
+                <button onClick={()=>runAdmin('reset')}>R 重來</button>
+              </div>
+              </div>
             </div>
           )}
         </aside>
@@ -275,20 +327,20 @@ export default function Present() {
       {step.kind === 'diagram' && (
         <div className={`pr-full pr-layer-view${diagramOpen ? ' open' : ''}`} aria-hidden={!diagramOpen}>
           {diagramOpen && <LayerDiagram sub={sub} report={soilReport} />}
-          {diagramOpen && qr && <img className="pr-qr-corner" src={qr} alt="投票頁 QR Code，現在可以先掃" />}
+          {diagramOpen && qr && <div className="pr-qr-ticket"><img className="pr-qr-corner" src={qr} alt="投票頁 QR Code，現在可以先掃" /><b>掃碼選邊</b></div>}
         </div>
       )}
 
       {step.kind === 'closing' && (
-        <div className="pr-full pr-closing"><h1>{step.title}</h1></div>
+        <div className="pr-full pr-closing"><h1>{events.log.some(line=>line.kind==='push') ? step.title : voted ? '你們的每一次點擊，都改變了農田。' : '智慧農田，讓遠端的變化看得見。'}</h1></div>
       )}
 
       {notes && (
         <div className="pr-notes"><b>{step.speaker}</b>{notesText}</div>
       )}
-      <div className="pr-hud">
+      {step.kind !== 'opening' && <div className="pr-hud">
         {index + 1}/{STEPS.length}　{step.time}　{step.speaker}　· → 下一步　← 上一步　N 講稿　Esc 隱藏
-      </div>
+      </div>}
     </div>
   );
 }
