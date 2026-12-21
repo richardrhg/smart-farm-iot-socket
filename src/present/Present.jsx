@@ -312,7 +312,7 @@ export default function Present() {
           {['ready','missing'].includes(videoState) && (
             <button type="button" className="pr-title" onClick={forward}>
               <h1>智慧農田 IoT 監測平台</h1>
-              <p>第 21 組　{videoState === 'missing' ? '找不到影片，按 → 略過' : '按 → 開始'}</p>
+              <p>第21組</p>
             </button>
           )}
         </div>
