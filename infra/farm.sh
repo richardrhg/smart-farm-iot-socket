@@ -28,7 +28,11 @@ stack_output() { aws cloudformation describe-stacks --stack-name "$1" --query "S
 
 image_tag() {
   [ -n "$FRONTEND" ] || die "frontend worktree not found; set FRONTEND_DIR"
-  echo "$(git -C "$BACKEND" rev-parse --short=8 HEAD)-$(git -C "$FRONTEND" rev-parse --short=8 HEAD)"
+  # Last commit that changed an image input, so docs/infra commits do not force a rebuild.
+  local backend frontend
+  backend=$(git -C "$BACKEND" log -1 --format=%h --abbrev=8 -- app clients requirements.txt Dockerfile .dockerignore)
+  frontend=$(git -C "$FRONTEND" log -1 --format=%h --abbrev=8 -- . ':!*.md' ':!docs')
+  echo "$backend-$frontend"
 }
 
 require_clean() {
@@ -141,7 +145,7 @@ cmd_build() {
   confirm "Build ARM64 images $tag in CodeBuild (creates $BUILD_STACK if missing; ~0.05 USD)."
   ensure_build_stack
   if images_exist "$tag"; then say "Images $tag already in ECR (tags are immutable); skipping build"; return; fi
-  local work; work=$(mktemp -d); trap 'rm -rf "$work"' RETURN
+  local work; work=$(mktemp -d)
   say "Packaging committed code (git archive HEAD; .env and untracked files are never included)"
   mkdir -p "$work/src"
   git -C "$BACKEND" archive --format=tar --prefix=backend/ HEAD | tar -x -C "$work/src"
@@ -149,6 +153,7 @@ cmd_build() {
   if find "$work/src" \( -name '.env' -o -name '*.pem' -o -name '*.key' \) | grep -q .; then die "secret-like file in archive"; fi
   (cd "$work/src" && zip -qr "$work/source.zip" .)
   aws s3 cp "$work/source.zip" "s3://$BUCKET/source/$tag.zip" --only-show-errors
+  rm -rf "$work"
   say "Starting CodeBuild"
   local build_id status
   build_id=$(aws codebuild start-build --project-name "$PREFIX-images" \
