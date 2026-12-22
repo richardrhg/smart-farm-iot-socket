@@ -296,7 +296,7 @@ cmd_outputs() {
   echo "Shell:  aws ssm start-session --target $server   (Client: $client)"
 }
 
-check() { if eval "$2"; then echo "  PASS  $1"; else echo "  FAIL  $1"; FAILED=$((FAILED+1)); fi; }
+check() { if eval "$2" 2>/dev/null; then echo "  PASS  $1"; else echo "  FAIL  $1"; FAILED=$((FAILED+1)); fi; }
 
 cmd_verify() {
   FAILED=0

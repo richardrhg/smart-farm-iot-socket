@@ -21,11 +21,16 @@ class SocketServer:
 
     async def close(self):
         self.server.close()
-        await self.server.wait_closed()
+        # Close client connections first: since Python 3.12, wait_closed() waits for every
+        # open connection, so waiting before closing them would hang until Clients disconnect.
         for writer in list(self.connections):
             writer.close()
         if self.tasks:
             await asyncio.gather(*list(self.tasks), return_exceptions=True)
+        try:
+            await asyncio.wait_for(self.server.wait_closed(), 5)
+        except TimeoutError:
+            log.warning('TCP shutdown timed out waiting for a late connection')
 
     async def handle(self, reader, writer):
         task = asyncio.current_task()

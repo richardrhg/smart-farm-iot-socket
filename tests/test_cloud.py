@@ -380,3 +380,21 @@ def test_lambda_ignores_malformed_events(alerts):
     assert alerts.handle(dict(alert('00:00'), ts='not a time'))['ignored']
     assert alerts.handle(dict(alert('00:00'), alert_codes='LOW'))['ignored']
     assert not alerts.sns.sent
+
+
+def test_shutdown_does_not_wait_for_open_tcp_clients():
+    import socket
+    import threading
+    app = create_app(settings())
+    done = threading.Event()
+
+    def run():
+        with TestClient(app):
+            port = app.state.tcp.server.sockets[0].getsockname()[1]
+            run.sock = socket.create_connection(('127.0.0.1', port), timeout=3)
+            import time; time.sleep(0.3)  # let the server accept the connection
+        done.set()
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    assert done.wait(5), 'lifespan shutdown hung on an idle TCP client'
+    run.sock.close()
