@@ -10,6 +10,7 @@ import DeviceCard from './components/DeviceCard.jsx';
 import TrendChart from './components/TrendChart.jsx';
 import StatePanel from './components/StatePanel.jsx';
 import ScenarioPanel from './components/ScenarioPanel.jsx';
+import CloudPanel from './components/CloudPanel.jsx';
 import HistoryPanel from './components/HistoryPanel.jsx';
 
 const REFRESH_SECONDS = 1;
@@ -143,6 +144,7 @@ export default function App() {
           </section>
         )}
         {data?.history_enabled && <HistoryPanel />}
+        <CloudPanel />
       </div>
     </div>
   );
