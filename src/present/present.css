@@ -89,6 +89,9 @@
 .pr-vote-info{min-width:0}
 .pr-tug{display:grid;grid-template-columns:1fr 1fr;gap:10px;font:850 clamp(20px,1.6vw,30px) var(--pr-numbers)}
 .pr-tug .rain{color:#205fa8}.pr-tug .drought{color:#b54c0f;text-align:right}
+.pr-tug small{margin:0 .45em;font-size:.62em;font-weight:800;opacity:.78}
+.pr-voters{margin:.9em 0 0;font:850 clamp(18px,1.4vw,26px) var(--pr-display);color:var(--pr-ink)}
+.pr-total-voters{margin:.4em 0 0;font:850 .72em/1.2 var(--pr-display);color:inherit}
 .pr-tug div{grid-row:2;grid-column:1/-1;background:var(--pr-dry) var(--pr-fiber);transform:rotate(-.7deg);height:27px;box-shadow:var(--pr-shadow)}
 .pr-tug i{display:block;height:100%;background:var(--pr-rain) var(--pr-fiber);clip-path:polygon(0 0,100% 0,calc(100% - 4px) 40%,100% 70%,calc(100% - 2px) 100%,0 100%);transition:width .26s steps(3)}
 .pr-vote .pr-muted{margin-top:12px;font-weight:700}

@@ -30,7 +30,7 @@ function render(prev){
   $('#tap').className=side;$('#mine').textContent=format(count);
   if($('#face').dataset.sideName!==side){$('#face').innerHTML=Art[side];$('#face').dataset.sideName=side}
  }else if(open){title='天氣由你決定';hint='選一邊開始連點，加入後不能換邊'}
- else{title=state.phase==='error'?'平台處理中':(won?won+'獲勝！':'正在結算');hint=(state.tie_break?'平手抽籤 · ':'')+'請看大螢幕';$('#winner').innerHTML=Art[state.winner]||''}
+ else{title=state.phase==='error'?'平台處理中':(won?won+'獲勝！':'正在結算');hint=(state.tie_break?'平手抽籤 · ':'')+(voters().all?'共 '+format(voters().all)+' 人投票，':'')+'請看大螢幕';$('#winner').innerHTML=Art[state.winner]||''}
  $('#title').textContent=title;$('#hint').textContent=hint;chooseButtons();
 }
 function tick(){

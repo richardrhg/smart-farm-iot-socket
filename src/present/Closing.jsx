@@ -29,11 +29,12 @@ function Field({ rain }) {
   );
 }
 
-export default function Closing({ count, winner, title }) {
-  const [scene, setScene] = useState('count');
+export default function Closing({ count, voters = 0, winner, title }) {
+  // With no taps there is nothing to count, so open on the quote instead of "0 次".
+  const [scene, setScene] = useState(count > 0 ? 'count' : 'quote');
   useEffect(() => {
-    const quote = setTimeout(() => setScene('quote'), 2400);
-    const field = setTimeout(() => setScene('field'), 5500);
+    const quote = setTimeout(() => setScene('quote'), count > 0 ? 2400 : 0);
+    const field = setTimeout(() => setScene('field'), count > 0 ? 5500 : 3100);
     return () => {
       clearTimeout(quote);
       clearTimeout(field);
@@ -45,6 +46,7 @@ export default function Closing({ count, winner, title }) {
         <div className="pr-total">
           <p>大家一共點了</p>
           <strong>{count.toLocaleString('zh-TW')}</strong> 次
+          {voters > 0 && <p className="pr-total-voters">共 {voters.toLocaleString('zh-TW')} 人參與</p>}
         </div>
       )}
       {scene === 'quote' && <h1>{title}</h1>}

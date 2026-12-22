@@ -291,6 +291,11 @@ export default function Present() {
   const notesText = Array.isArray(step.notes) ? step.notes[Math.max(0, sub)] : step.notes;
   const totals = events.state?.totals || { rain: 0, drought: 0 };
   const sum = totals.rain + totals.drought;
+  const players = { rain: events.state?.players?.rain || 0, drought: events.state?.players?.drought || 0 };
+  const voters = players.rain + players.drought;
+  const votePhase = events.state?.phase;
+  const settled = votePhase && !['idle', 'open'].includes(votePhase);
+  const fmt = (n) => n.toLocaleString('zh-TW');
   const diagramOpen = step.kind === 'diagram' && sub >= 0;
   const framed = step.target && !diagramOpen && !flight;
 
@@ -346,11 +351,19 @@ export default function Present() {
             <div className="pr-vote">
               {qr ? <img src={qr} alt="投票頁 QR Code" /> : <p className="pr-muted">{PRESENT.voteUrl}</p>}
               <div className="pr-vote-info">
-              <div className="pr-tug" aria-label={`下雨 ${totals.rain}，乾旱 ${totals.drought}`}>
-                <span className="rain">下雨 {totals.rain}</span>
+              <div className="pr-tug" aria-label={`下雨 ${players.rain} 人 ${totals.rain} 下，乾旱 ${players.drought} 人 ${totals.drought} 下`}>
+                {/* Before anyone taps, show the sides only instead of "0 vs 0". */}
+                <span className="rain">下雨{sum > 0 && ` ${fmt(totals.rain)}`}{voters > 0 && <small>{players.rain} 人</small>}</span>
                 <div><i style={{ width: `${sum ? (totals.rain / sum) * 100 : 50}%` }} /></div>
-                <span className="drought">{totals.drought} 乾旱</span>
+                <span className="drought">{voters > 0 && <small>{players.drought} 人</small>}{sum > 0 && `${fmt(totals.drought)} `}乾旱</span>
               </div>
+              {votePhase && votePhase !== 'idle' && (
+                <p className="pr-voters">
+                  {voters > 0
+                    ? `${settled ? '共' : '已有'} ${fmt(voters)} 人${settled ? '投票' : '加入'}`
+                    : settled ? '這輪沒有人投票' : '等待第一位觀眾加入'}
+                </p>
+              )}
               <p className="pr-muted">
                 {events.state?.tie_break && '平手抽籤　'}
                 {events.state?.phase === 'error' ? '情境切換失敗' : events.state?.phase === 'open' ? '投票中　剩 ' + events.left + ' 秒' : events.state?.winner
@@ -393,7 +406,7 @@ export default function Present() {
       )}
 
       {step.kind === 'closing' && (
-        <Closing count={sum} winner={events.state?.winner} title={step.title} />
+        <Closing count={sum} voters={voters} winner={events.state?.winner} title={step.title} />
       )}
       {notes && <div className="pr-notes">{notesText}</div>}
     </div>

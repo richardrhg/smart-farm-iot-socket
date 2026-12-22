@@ -72,9 +72,13 @@ function counter(){
  $('#seconds').classList.toggle('urgent',left<=5);
  return left
 }
+function voters(){const p=state.players||{};return {rain:p.rain||0,drought:p.drought||0,all:(p.rain||0)+(p.drought||0)}}
 function tug(){
- const {rain,drought}=state.totals;
- $('#rainTotal').textContent=format(rain);$('#droughtTotal').textContent=format(drought);
+ const {rain,drought}=state.totals,taps=rain+drought,p=voters(),done=!['idle','open'].includes(state.phase);
+ // No taps yet: show the side names only, not "0 vs 0".
+ $('#rainTotal').textContent=taps?format(rain):'';$('#droughtTotal').textContent=taps?format(drought):'';
+ $('#voters').textContent=p.all?(done?'共 ':'已有 ')+format(p.all)+' 人'+(done?'投票':'參與')+' · 下大雨 '+format(p.rain)+' 人 · 大乾旱 '+format(p.drought)+' 人'
+  :(done?'這輪沒有人投票':'還沒有人加入，搶第一個！');
  $('#rope').style.setProperty('--split',(rain+drought?100*rain/(rain+drought):50)+'%')
 }
 function fly(layer,text,kind,from,to,duration,limit){

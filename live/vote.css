@@ -15,6 +15,7 @@ header{font-size:18px}#status{font-size:13px}
 #tap i{width:68%;margin:-5% auto 0}#tap strong{font-weight:900}
 #myCount{font-size:18px}#mine{font-size:36px;vertical-align:-3px;margin:0 .1em}
 #totals{margin-top:3svh}#rope{height:13px;margin-top:10px}
+#voters{margin-top:10px;font-size:clamp(13px,3.6vw,16px);font-weight:700;color:var(--dim);text-align:center}
 .pair span:first-child{color:#205fa8}.pair span:last-child{color:#aa480e}
 .pair b{font:800 26px Score}#winner{width:min(68%,33svh);margin:20px auto 0}
 footer{font-size:12px;letter-spacing:.08em;text-shadow:0 2px 4px #000;color:var(--pr-card)}
