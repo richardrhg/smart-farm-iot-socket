@@ -11,3 +11,4 @@ dist/
 *.pem
 *.key
 work/frontend-aws/
+infra/.state/

@@ -1,0 +1,828 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Smart Farm IoT demo - VPC with one NAT, internet-facing HTTP ALB, private ARM64 EC2 (Server, Clients),
+  SSM access only, IoT Core (mTLS things, Shadow, Rule), DynamoDB, Lambda, SNS, CloudWatch, Flow Logs.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: smart-farm
+    AllowedPattern: '[a-z][a-z0-9-]{2,20}'
+  ImageTag:
+    Type: String
+    AllowedPattern: '[a-f0-9]{7,12}-[a-f0-9]{7,12}'
+    Description: <backend sha>-<frontend sha>, built by infra/farm.sh build
+  Registry:
+    Type: String
+    Description: <account>.dkr.ecr.<region>.amazonaws.com
+  ArtifactBucket:
+    Type: String
+  LambdaKey:
+    Type: String
+  IotEndpoint:
+    Type: String
+    Description: iot:Data-ATS endpoint host name
+  ClientACsr:
+    Type: String
+  ClientBCsr:
+    Type: String
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional - SNS sends a confirmation mail that must be accepted
+  AllowedCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Who may open the ALB (HTTP)
+  WeatherSource:
+    Type: String
+    Default: simulated
+    AllowedValues: [simulated, cwa]
+  ServerInstanceType:
+    Type: String
+    Default: t4g.small
+  ClientInstanceType:
+    Type: String
+    Default: t4g.micro
+  ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+  LogRetentionDays:
+    Type: Number
+    Default: 7
+  FlowLogRetentionDays:
+    Type: Number
+    Default: 3
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Mappings:
+  Net:
+    Cidr: {Vpc: 10.20.0.0/16, PublicA: 10.20.0.0/24, PublicB: 10.20.1.0/24, PrivateA: 10.20.10.0/24, PrivateB: 10.20.11.0/24}
+
+Resources:
+  # ---------------- Network ----------------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !FindInMap [Net, Cidr, Vpc]
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-vpc'}]
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref InternetGateway}
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !FindInMap [Net, Cidr, PublicA]
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-public-a'}]
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !FindInMap [Net, Cidr, PublicB]
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-public-b'}]
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !FindInMap [Net, Cidr, PrivateA]
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-private-a'}]
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !FindInMap [Net, Cidr, PrivateB]
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-private-b'}]
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Vpc, Tags: [{Key: Name, Value: !Sub '${Prefix}-public'}]}
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties: {RouteTableId: !Ref PublicRouteTable, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref InternetGateway}
+  PublicAssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {RouteTableId: !Ref PublicRouteTable, SubnetId: !Ref PublicSubnetA}
+  PublicAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {RouteTableId: !Ref PublicRouteTable, SubnetId: !Ref PublicSubnetB}
+  NatEip:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties: {Domain: vpc, Tags: [{Key: Name, Value: !Sub '${Prefix}-nat'}]}
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEip.AllocationId
+      SubnetId: !Ref PublicSubnetA
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-nat'}]
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Vpc, Tags: [{Key: Name, Value: !Sub '${Prefix}-private'}]}
+  PrivateDefaultRoute:
+    Type: AWS::EC2::Route
+    Properties: {RouteTableId: !Ref PrivateRouteTable, DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref NatGateway}
+  PrivateAssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {RouteTableId: !Ref PrivateRouteTable, SubnetId: !Ref PrivateSubnetA}
+  PrivateAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {RouteTableId: !Ref PrivateRouteTable, SubnetId: !Ref PrivateSubnetB}
+
+  FlowLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/${Prefix}/vpc-flow', RetentionInDays: !Ref FlowLogRetentionDays}
+  FlowLogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: {Service: vpc-flow-logs.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {'aws:SourceAccount': !Ref 'AWS::AccountId'}}
+      Policies:
+        - PolicyName: flow-logs
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub '${FlowLogGroup.Arn}:*'
+  FlowLog:
+    Type: AWS::EC2::FlowLog
+    Properties:
+      ResourceId: !Ref Vpc
+      ResourceType: VPC
+      TrafficType: ALL
+      MaxAggregationInterval: 60
+      LogDestinationType: cloud-watch-logs
+      LogGroupName: !Ref FlowLogGroup
+      DeliverLogsPermissionArn: !GetAtt FlowLogRole.Arn
+
+  # ---------------- Security groups ----------------
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ALB - HTTP from allowed CIDR
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !Ref AllowedCidr, Description: browsers}
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-alb'}]
+  ServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Server - web from ALB, socket and scenario feed from Clients
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: ECR SSM IoT DynamoDB CloudWatch}
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-server'}]
+  ClientSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Clients - no inbound
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: ECR SSM CWA CloudWatch}
+        - {IpProtocol: tcp, FromPort: 8883, ToPort: 8883, CidrIp: 0.0.0.0/0, Description: IoT Core MQTT mTLS}
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-client'}]
+  AlbToServerEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties: {GroupId: !Ref AlbSecurityGroup, IpProtocol: tcp, FromPort: 80, ToPort: 80,
+                 DestinationSecurityGroupId: !Ref ServerSecurityGroup, Description: to nginx}
+  ServerFromAlb:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: {GroupId: !Ref ServerSecurityGroup, IpProtocol: tcp, FromPort: 80, ToPort: 80,
+                 SourceSecurityGroupId: !Ref AlbSecurityGroup, Description: web via ALB only}
+  ServerSocketFromClient:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: {GroupId: !Ref ServerSecurityGroup, IpProtocol: tcp, FromPort: 5050, ToPort: 5050,
+                 SourceSecurityGroupId: !Ref ClientSecurityGroup, Description: TCP socket reports}
+  ServerApiFromClient:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: {GroupId: !Ref ServerSecurityGroup, IpProtocol: tcp, FromPort: 8000, ToPort: 8000,
+                 SourceSecurityGroupId: !Ref ClientSecurityGroup, Description: scenario feed}
+  ClientToServerSocket:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties: {GroupId: !Ref ClientSecurityGroup, IpProtocol: tcp, FromPort: 5050, ToPort: 5050,
+                 DestinationSecurityGroupId: !Ref ServerSecurityGroup}
+  ClientToServerApi:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties: {GroupId: !Ref ClientSecurityGroup, IpProtocol: tcp, FromPort: 8000, ToPort: 8000,
+                 DestinationSecurityGroupId: !Ref ServerSecurityGroup}
+
+  # ---------------- Data ----------------
+  TelemetryTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: device_id, AttributeType: S}
+        - {AttributeName: ts, AttributeType: S}
+      KeySchema:
+        - {AttributeName: device_id, KeyType: HASH}
+        - {AttributeName: ts, KeyType: RANGE}
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+  AlertsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: device_id, AttributeType: S}
+        - {AttributeName: ts, AttributeType: S}
+      KeySchema:
+        - {AttributeName: device_id, KeyType: HASH}
+        - {AttributeName: ts, KeyType: RANGE}
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+
+  # ---------------- Notifications ----------------
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      # Not encrypted with aws/sns: CloudWatch alarms cannot publish to topics using that key.
+      DisplayName: Smart Farm
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertTopic]
+      PolicyDocument:
+        Statement:
+          - Sid: CloudWatchAlarms
+            Effect: Allow
+            Principal: {Service: cloudwatch.amazonaws.com}
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition: {StringEquals: {'aws:SourceAccount': !Ref 'AWS::AccountId'}}
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties: {TopicArn: !Ref AlertTopic, Protocol: email, Endpoint: !Ref AlertEmail}
+  AlertDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 345600
+      SqsManagedSseEnabled: true
+
+  # ---------------- Alert Lambda ----------------
+  AlertFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/aws/lambda/${Prefix}-alerts', RetentionInDays: !Ref LogRetentionDays}
+  AlertFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}
+      Policies:
+        - PolicyName: alerts
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${AlertFunctionLogGroup.Arn}:*'
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource: !GetAtt AlertsTable.Arn
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertTopic
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt AlertDeadLetterQueue.Arn
+  AlertFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: AlertFunctionLogGroup
+    Properties:
+      FunctionName: !Sub '${Prefix}-alerts'
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: alert_handler.handler
+      Timeout: 10
+      MemorySize: 128
+      Role: !GetAtt AlertFunctionRole.Arn
+      Code: {S3Bucket: !Ref ArtifactBucket, S3Key: !Ref LambdaKey}
+      Environment:
+        Variables: {ALERTS_TABLE: !Ref AlertsTable, ALERT_TOPIC_ARN: !Ref AlertTopic}
+  AlertFunctionInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref AlertFunction
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 2
+      MaximumEventAgeInSeconds: 3600
+      DestinationConfig:
+        OnFailure: {Destination: !GetAtt AlertDeadLetterQueue.Arn}
+  AlertFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref AlertFunction
+      Action: lambda:InvokeFunction
+      Principal: iot.amazonaws.com
+      SourceAccount: !Ref 'AWS::AccountId'
+      SourceArn: !GetAtt TelemetryRule.Arn
+
+  # ---------------- IoT Core ----------------
+  PumpThing:
+    Type: AWS::IoT::Thing
+    Properties: {ThingName: !Sub '${Prefix}-pump'}
+  ClientAThing:
+    Type: AWS::IoT::Thing
+    Properties: {ThingName: !Sub '${Prefix}-client-a'}
+  ClientBThing:
+    Type: AWS::IoT::Thing
+    Properties: {ThingName: !Sub '${Prefix}-client-b'}
+  ClientACertificate:
+    Type: AWS::IoT::Certificate
+    Properties: {CertificateSigningRequest: !Ref ClientACsr, Status: ACTIVE}
+  ClientBCertificate:
+    Type: AWS::IoT::Certificate
+    Properties: {CertificateSigningRequest: !Ref ClientBCsr, Status: ACTIVE}
+  # Client A: soil-01, weather-01; reads the pump Shadow (reported soil effect) only.
+  ClientAPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:client/${ClientAThing}'
+          - Effect: Allow
+            Action: iot:Publish
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/farm/field-01/soil-01/telemetry'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/farm/field-01/weather-01/telemetry'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${PumpThing}/shadow/get'
+          - Effect: Allow
+            Action: iot:Subscribe
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${PumpThing}/shadow/get/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${PumpThing}/shadow/update/accepted'
+          - Effect: Allow
+            Action: iot:Receive
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${PumpThing}/shadow/get/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${PumpThing}/shadow/update/accepted'
+  # Client B: rain-01, irrigation-01; owns the pump Shadow reported state.
+  ClientBPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:client/${ClientBThing}'
+          - Effect: Allow
+            Action: iot:Publish
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/farm/field-01/rain-01/telemetry'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/farm/field-01/irrigation-01/telemetry'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${PumpThing}/shadow/get'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${PumpThing}/shadow/update'
+          - Effect: Allow
+            Action: iot:Subscribe
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${PumpThing}/shadow/get/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${PumpThing}/shadow/update/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${PumpThing}/shadow/update/delta'
+          - Effect: Allow
+            Action: iot:Receive
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${PumpThing}/shadow/get/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${PumpThing}/shadow/update/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${PumpThing}/shadow/update/delta'
+  ClientAPolicyAttachment:
+    Type: AWS::IoT::PolicyPrincipalAttachment
+    Properties: {PolicyName: !Ref ClientAPolicy, Principal: !GetAtt ClientACertificate.Arn}
+  ClientBPolicyAttachment:
+    Type: AWS::IoT::PolicyPrincipalAttachment
+    Properties: {PolicyName: !Ref ClientBPolicy, Principal: !GetAtt ClientBCertificate.Arn}
+  ClientAThingAttachment:
+    Type: AWS::IoT::ThingPrincipalAttachment
+    Properties: {ThingName: !Ref ClientAThing, Principal: !GetAtt ClientACertificate.Arn}
+  ClientBThingAttachment:
+    Type: AWS::IoT::ThingPrincipalAttachment
+    Properties: {ThingName: !Ref ClientBThing, Principal: !GetAtt ClientBCertificate.Arn}
+
+  RuleErrorLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/${Prefix}/iot-rule-errors', RetentionInDays: !Ref LogRetentionDays}
+  RuleRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: {Service: iot.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {'aws:SourceAccount': !Ref 'AWS::AccountId'}}
+      Policies:
+        - PolicyName: rule
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt TelemetryTable.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub '${RuleErrorLogGroup.Arn}:*'
+  TelemetryRule:
+    Type: AWS::IoT::TopicRule
+    Properties:
+      TopicRulePayload:
+        AwsIotSqlVersion: '2016-03-23'
+        RuleDisabled: false
+        Sql: SELECT * FROM 'farm/field-01/+/telemetry'
+        Actions:
+          - DynamoDBv2:
+              RoleArn: !GetAtt RuleRole.Arn
+              PutItem: {TableName: !Ref TelemetryTable}
+          - Lambda:
+              FunctionArn: !GetAtt AlertFunction.Arn
+        ErrorAction:
+          CloudwatchLogs:
+            LogGroupName: !Ref RuleErrorLogGroup
+            RoleArn: !GetAtt RuleRole.Arn
+
+  # ---------------- Compute ----------------
+  ServerLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/${Prefix}/server', RetentionInDays: !Ref LogRetentionDays}
+  ClientLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/${Prefix}/client', RetentionInDays: !Ref LogRetentionDays}
+
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns: [!Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore']
+      Policies:
+        - PolicyName: server
+          PolicyDocument:
+            Statement:
+              - {Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: '*'}
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: [!Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${Prefix}/server',
+                           !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${Prefix}/web']
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Prefix}/server/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${ServerLogGroup.Arn}:*'
+              - Effect: Allow
+                Action: iot:Publish
+                Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/farm/field-01/*/telemetry'
+              - Effect: Allow
+                Action: [iot:GetThingShadow, iot:UpdateThingShadow]
+                Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:thing/${PumpThing}'
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: [!GetAtt TelemetryTable.Arn, !GetAtt AlertsTable.Arn]
+  ServerInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref ServerRole]}
+  ClientRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns: [!Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore']
+      Policies:
+        - PolicyName: client
+          PolicyDocument:
+            Statement:
+              - {Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: '*'}
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${Prefix}/client'
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Prefix}/client/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${ClientLogGroup.Arn}:*'
+              - Effect: Allow
+                Action: iot:DescribeCertificate
+                Resource: [!GetAtt ClientACertificate.Arn, !GetAtt ClientBCertificate.Arn]
+  ClientInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref ClientRole]}
+
+  # IMDSv2 only; hop limit 2 so containers on the bridge network can use the instance role.
+  ServerLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions: {HttpEndpoint: enabled, HttpTokens: required, HttpPutResponseHopLimit: 2}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: 16, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+  ClientLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions: {HttpEndpoint: enabled, HttpTokens: required, HttpPutResponseHopLimit: 2}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: 16, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+
+  ServerInstance:
+    Type: AWS::EC2::Instance
+    DependsOn: PrivateDefaultRoute
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref ServerInstanceType
+      IamInstanceProfile: !Ref ServerInstanceProfile
+      LaunchTemplate: {LaunchTemplateId: !Ref ServerLaunchTemplate, Version: !GetAtt ServerLaunchTemplate.LatestVersionNumber}
+      SubnetId: !Ref PrivateSubnetA
+      SecurityGroupIds: [!Ref ServerSecurityGroup]
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-server'}]
+      UserData:
+        Fn::Base64: !Join
+          - ''
+          - - !Sub |
+                #!/bin/bash
+                set -euo pipefail
+                mkdir -p /opt/smart-farm
+                cat > /opt/smart-farm/config.env <<'CONFIG'
+                REGION=${AWS::Region}
+                REGISTRY=${Registry}
+                IMAGE_TAG=${ImageTag}
+                PREFIX=${Prefix}
+                LOG_GROUP=${ServerLogGroup}
+                IOT_ENDPOINT=${IotEndpoint}
+                PUMP_THING=${PumpThing}
+                TELEMETRY_TABLE=${TelemetryTable}
+                ALERTS_TABLE=${AlertsTable}
+                POSTGRES_IMAGE=public.ecr.aws/docker/library/postgres:17.12-alpine
+                CONFIG
+            - |
+              dnf install -y -q docker
+              systemctl enable --now docker
+              cat > /opt/smart-farm/start.sh <<'SCRIPT'
+              #!/bin/bash
+              # Secrets go to tmpfs env files; never echoed (no set -x).
+              set -euo pipefail
+              source /opt/smart-farm/config.env
+              umask 077
+              mkdir -p /run/smart-farm
+              param() { aws ssm get-parameter --region "$REGION" --with-decryption --name "/$PREFIX/server/$1" --query Parameter.Value --output text; }
+              PG=$(param postgres-password)
+              TOKEN=$(param demo-token)
+              printf 'POSTGRES_PASSWORD=%s\n' "$PG" > /run/smart-farm/postgres.env
+              printf 'DATABASE_URL=postgresql://farm:%s@farm-postgres/farm\nDEMO_CONTROL_TOKEN=%s\n' "$PG" "$TOKEN" > /run/smart-farm/server.env
+              printf 'DEMO_CONTROL_TOKEN=%s\n' "$TOKEN" > /run/smart-farm/web.env
+              unset PG TOKEN
+              aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+              docker pull -q "$REGISTRY/$PREFIX/server:$IMAGE_TAG"
+              docker pull -q "$REGISTRY/$PREFIX/web:$IMAGE_TAG"
+              docker logout "$REGISTRY" >/dev/null
+              docker pull -q "$POSTGRES_IMAGE"
+              docker network inspect farm >/dev/null 2>&1 || docker network create farm >/dev/null
+              logs() { echo "--log-driver=awslogs --log-opt awslogs-region=$REGION --log-opt awslogs-group=$LOG_GROUP --log-opt awslogs-stream=$1 --log-opt mode=non-blocking"; }
+              for name in farm-web farm-server farm-postgres; do docker rm -f "$name" >/dev/null 2>&1 || true; done
+              docker run -d --name farm-postgres --network farm --restart on-failure $(logs postgres) \
+                --env-file /run/smart-farm/postgres.env -e POSTGRES_DB=farm -e POSTGRES_USER=farm \
+                -v farm-data:/var/lib/postgresql/data \
+                --health-cmd 'pg_isready -U farm -d farm' --health-interval 5s "$POSTGRES_IMAGE" >/dev/null
+              for i in $(seq 1 60); do
+                [ "$(docker inspect -f '{{.State.Health.Status}}' farm-postgres)" = healthy ] && break
+                sleep 2
+              done
+              docker run -d --name farm-server --network farm --restart on-failure $(logs server) \
+                --env-file /run/smart-farm/server.env -e MODE=demo -e SOCKET_PORT=5050 -e AWS_REGION="$REGION" \
+                -e IOT_ENDPOINT="$IOT_ENDPOINT" -e PUMP_THING="$PUMP_THING" \
+                -e TELEMETRY_TABLE="$TELEMETRY_TABLE" -e ALERTS_TABLE="$ALERTS_TABLE" \
+                -p 5050:5050 -p 8000:8000 "$REGISTRY/$PREFIX/server:$IMAGE_TAG" >/dev/null
+              docker run -d --name farm-web --network farm --restart on-failure $(logs web) \
+                --env-file /run/smart-farm/web.env -e API_UPSTREAM=http://farm-server:8000 \
+                -p 80:80 "$REGISTRY/$PREFIX/web:$IMAGE_TAG" >/dev/null
+              echo "smart-farm server containers started ($IMAGE_TAG)"
+              SCRIPT
+              chmod 700 /opt/smart-farm/start.sh
+              cat > /etc/systemd/system/smart-farm.service <<'UNIT'
+              [Unit]
+              Description=Smart Farm server containers
+              Requires=docker.service
+              After=docker.service network-online.target
+              Wants=network-online.target
+              [Service]
+              Type=oneshot
+              RemainAfterExit=yes
+              ExecStart=/opt/smart-farm/start.sh
+              ExecStop=/usr/bin/docker stop farm-web farm-server farm-postgres
+              Restart=on-failure
+              RestartSec=15
+              [Install]
+              WantedBy=multi-user.target
+              UNIT
+              systemctl daemon-reload
+              systemctl enable --now smart-farm.service
+
+  ClientInstance:
+    Type: AWS::EC2::Instance
+    DependsOn: PrivateDefaultRoute
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref ClientInstanceType
+      IamInstanceProfile: !Ref ClientInstanceProfile
+      LaunchTemplate: {LaunchTemplateId: !Ref ClientLaunchTemplate, Version: !GetAtt ClientLaunchTemplate.LatestVersionNumber}
+      SubnetId: !Ref PrivateSubnetA
+      SecurityGroupIds: [!Ref ClientSecurityGroup]
+      Tags: [{Key: Name, Value: !Sub '${Prefix}-client'}]
+      UserData:
+        Fn::Base64: !Join
+          - ''
+          - - !Sub |
+                #!/bin/bash
+                set -euo pipefail
+                mkdir -p /opt/smart-farm
+                cat > /opt/smart-farm/config.env <<'CONFIG'
+                REGION=${AWS::Region}
+                REGISTRY=${Registry}
+                IMAGE_TAG=${ImageTag}
+                PREFIX=${Prefix}
+                LOG_GROUP=${ClientLogGroup}
+                IOT_ENDPOINT=${IotEndpoint}
+                PUMP_THING=${PumpThing}
+                SERVER_HOST=${ServerInstance.PrivateIp}
+                WEATHER_SOURCE=${WeatherSource}
+                CERT_ID_A=${ClientACertificate.Id}
+                CERT_ID_B=${ClientBCertificate.Id}
+                CLIENT_ID_A=${ClientAThing}
+                CLIENT_ID_B=${ClientBThing}
+                CONFIG
+            - |
+              dnf install -y -q docker
+              systemctl enable --now docker
+              cat > /opt/smart-farm/start.sh <<'SCRIPT'
+              #!/bin/bash
+              # Keys go to tmpfs, readable only by the container user (uid 10001); never echoed.
+              set -euo pipefail
+              source /opt/smart-farm/config.env
+              umask 077
+              mkdir -p /run/smart-farm
+              param() { aws ssm get-parameter --region "$REGION" --with-decryption --name "/$PREFIX/client/$1" --query Parameter.Value --output text; }
+              CWA=$(param cwa-api-key 2>/dev/null || true)
+              printf 'CWA_API_KEY=%s\n' "$CWA" > /run/smart-farm/client.env
+              unset CWA
+              aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+              docker pull -q "$REGISTRY/$PREFIX/client:$IMAGE_TAG"
+              docker logout "$REGISTRY" >/dev/null
+              logs() { echo "--log-driver=awslogs --log-opt awslogs-region=$REGION --log-opt awslogs-group=$LOG_GROUP --log-opt awslogs-stream=$1 --log-opt mode=non-blocking"; }
+              for group in a b; do
+                upper=$(echo "$group" | tr a-z A-Z)
+                cert_var="CERT_ID_$upper"; client_var="CLIENT_ID_$upper"
+                dir="/run/smart-farm/iot-$group"
+                rm -rf "$dir"; mkdir -p "$dir"
+                param "iot-key-$group" > "$dir/key.pem"
+                aws iot describe-certificate --region "$REGION" --certificate-id "${!cert_var}" \
+                  --query certificateDescription.certificatePem --output text > "$dir/cert.pem"
+                cp /etc/pki/tls/certs/ca-bundle.crt "$dir/ca.pem"
+                chown -R 10001:10001 "$dir"; chmod 500 "$dir"; chmod 400 "$dir"/*
+                docker rm -f "farm-client-$group" >/dev/null 2>&1 || true
+                docker run -d --name "farm-client-$group" --restart on-failure $(logs "client-$group") \
+                  --env-file /run/smart-farm/client.env -e CWA_COUNTY=雲林縣 \
+                  -e IOT_ENDPOINT="$IOT_ENDPOINT" -e "IOT_CLIENT_ID_$upper=${!client_var}" -e PUMP_THING="$PUMP_THING" \
+                  -e IOT_CA_FILE=/run/iot/ca.pem -e IOT_CERT_FILE=/run/iot/cert.pem -e IOT_KEY_FILE=/run/iot/key.pem \
+                  -e SCENARIO_URL="http://$SERVER_HOST:8000/api/v1/scenario" -v "$dir:/run/iot:ro" \
+                  "$REGISTRY/$PREFIX/client:$IMAGE_TAG" --host "$SERVER_HOST" --client "$group" --interval 1 \
+                  --source "$WEATHER_SOURCE" >/dev/null
+              done
+              echo "smart-farm client containers started ($IMAGE_TAG)"
+              SCRIPT
+              chmod 700 /opt/smart-farm/start.sh
+              cat > /etc/systemd/system/smart-farm.service <<'UNIT'
+              [Unit]
+              Description=Smart Farm client containers
+              Requires=docker.service
+              After=docker.service network-online.target
+              Wants=network-online.target
+              [Service]
+              Type=oneshot
+              RemainAfterExit=yes
+              ExecStart=/opt/smart-farm/start.sh
+              ExecStop=/usr/bin/docker stop farm-client-a farm-client-b
+              Restart=on-failure
+              RestartSec=15
+              [Install]
+              WantedBy=multi-user.target
+              UNIT
+              systemctl daemon-reload
+              systemctl enable --now smart-farm.service
+
+  # ---------------- Load balancer ----------------
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Scheme: internet-facing
+      Type: application
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref AlbSecurityGroup]
+      LoadBalancerAttributes:
+        - {Key: routing.http.drop_invalid_header_fields.enabled, Value: 'true'}
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      Protocol: HTTP
+      Port: 80
+      TargetType: instance
+      Targets: [{Id: !Ref ServerInstance, Port: 80}]
+      HealthCheckPath: /api/v1/health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      TargetGroupAttributes:
+        - {Key: deregistration_delay.timeout_seconds, Value: '15'}
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions: [{Type: forward, TargetGroupArn: !Ref TargetGroup}]
+
+  # ---------------- Alarms ----------------
+  ServerUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Server behind the ALB is not healthy (Server stopped or web/API down)
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Dimensions:
+        - {Name: LoadBalancer, Value: !GetAtt LoadBalancer.LoadBalancerFullName}
+        - {Name: TargetGroup, Value: !GetAtt TargetGroup.TargetGroupFullName}
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+  AlertFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Alert Lambda gave up on an event (see dead-letter queue)
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt AlertDeadLetterQueue.QueueName}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  Url:
+    Value: !Sub 'http://${LoadBalancer.DNSName}'
+  ServerInstanceId:
+    Value: !Ref ServerInstance
+  ClientInstanceId:
+    Value: !Ref ClientInstance
+  ServerPrivateIp:
+    Value: !GetAtt ServerInstance.PrivateIp
+  TelemetryTable:
+    Value: !Ref TelemetryTable
+  AlertsTable:
+    Value: !Ref AlertsTable
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+  DeadLetterQueueUrl:
+    Value: !Ref AlertDeadLetterQueue
+  PumpThing:
+    Value: !Ref PumpThing
+  ClientACertificateId:
+    Value: !GetAtt ClientACertificate.Id
+  ClientBCertificateId:
+    Value: !GetAtt ClientBCertificate.Id
+  FlowLogGroup:
+    Value: !Ref FlowLogGroup
