@@ -44,14 +44,14 @@ Client EC2（private，t4g.micro）
 
    ```
    資訊網路/
-   ├─ smart-farm-iot-socket/                    後端（本 repo，分支 feature/aws-deploy）
-   └─ smart-farm-iot-socket-frontend-aws/       前端（同一個 GitHub repo，分支 feature/aws-integration-frontend）
+   ├─ smart-farm-iot-socket/                    後端（本 repo，分支 Backend）
+   └─ smart-farm-iot-socket-frontend-aws/       前端（同一個 GitHub repo，分支 Frontend）
    ```
 
    ```bash
-   git clone -b feature/aws-deploy git@github.com:richardrhg/smart-farm-iot-socket.git smart-farm-iot-socket
+   git clone -b Backend git@github.com:richardrhg/smart-farm-iot-socket.git smart-farm-iot-socket
    cd smart-farm-iot-socket
-   git worktree add ../smart-farm-iot-socket-frontend-aws feature/aws-integration-frontend
+   git worktree add ../smart-farm-iot-socket-frontend-aws Frontend
    ```
 
 3. 本機需要 `git`、`openssl`、`python3`、`zip`、`curl`。**不需要 Docker**：映像檔在 CodeBuild（ARM64）上建置。

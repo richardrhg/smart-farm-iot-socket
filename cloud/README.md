@@ -45,7 +45,7 @@ Lambda 依警示組合（signature）變化通知：新警示或組合改變寄�
 
 ## 前端修改
 
-../smart-farm-iot-socket-frontend-aws 是獨立 worktree，分支 feature/aws-integration-frontend，包含 CloudPanel 與 nginx HTTP / pump proxy 修改。尚未提交或推送。
+前端在同一個 repo 的 Frontend 分支（建議用 worktree 放在 ../smart-farm-iot-socket-frontend-aws），包含 AWS 雲端面板與 nginx 幫浦轉發。
 
 本機以 docker compose -f compose.local.yaml up --build 啟動；POSTGRES_PASSWORD 請使用 URL-safe 隨機字串，避免連線 URL 特殊字元。此設定的 Client 預設不啟用 MQTT，實際 AWS 部署需要注入憑證掛載、各自 client ID 與 IOT_ENDPOINT。Docker 未安裝的環境只能執行 Python 測試，不能視為容器整合驗收完成。
 
