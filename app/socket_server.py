@@ -59,6 +59,7 @@ class SocketServer:
                     if message.get('action') == 'REPORT_DATA':
                         # dispatch commits the report before any other connection runs.
                         report = self.service.store.last_record
+                        record = self.service.store.last_report
                     log.info('request_id=%s action=%s device=%s accepted', request_id, message.get('action'), message.get('device_id'))
                 except asyncio.IncompleteReadError:
                     break
@@ -78,9 +79,11 @@ class SocketServer:
                         self.service.store.mark_replied(report, self.service.clock())
                     except Exception:
                         log.exception('Could not record Socket reply timestamp')
+                    # The PostgreSQL store's handle is a row id; listeners get the report itself.
+                    record = dict(record, reply_sent_at=record.get('reply_sent_at') or self.service.clock().isoformat())
                     for listener in self.service.report_listeners:
                         try:
-                            listener(report, result.get('data') or {})
+                            listener(record, result.get('data') or {})
                         except Exception:
                             log.exception('Report listener failed')
                 if close:

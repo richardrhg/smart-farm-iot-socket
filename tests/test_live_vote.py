@@ -134,3 +134,26 @@ def test_round_closes_on_its_own_timer():
 
     phase, switched = asyncio.run(run())
     assert phase == 'applied' and len(switched) == 1
+
+
+def test_reports_reach_the_feed_when_the_store_handle_is_a_row_id(live):
+    # PostgresStore keeps the inserted row id in last_record; listeners must still get the report.
+    app, http, port, now, events = live
+    store = app.state.service.store
+    plain_append, replied = store.append, []
+
+    def append(record):
+        plain_append(record)
+        store.last_record = 41 + len(replied) + 1
+
+    store.append = append
+    store.mark_replied = lambda record_id, timestamp: replied.append(record_id)
+    assert send(port, report(data=dict(soil_moisture=18, soil_temperature=26)))['success']
+    for _ in range(50):
+        if any(e == 'alert' for e, _ in events):
+            break
+        time.sleep(0.02)
+    reports = [d for e, d in events if e == 'report']
+    assert replied == [42]
+    assert len(reports) == 1 and reports[0]['device_id'] == 'soil-01' and reports[0]['reply_sent_at']
+    assert [d['code'] for e, d in events if e == 'alert'] == ['LOW_SOIL_MOISTURE']
