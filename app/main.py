@@ -26,13 +26,29 @@ def create_app(settings=None, clock=None):
                 logging.getLogger(__name__).exception('Could not prune expired reports')
             await asyncio.sleep(900)
 
+    async def monitor_cloud():
+        from . import cloud
+        monitor = cloud.OfflineMonitor(settings.field_id)
+        while True:
+            try:
+                # dashboard() reads in-memory state on the loop; only the AWS publish leaves it.
+                devices = svc.dashboard()['devices']
+                await asyncio.to_thread(monitor.check, devices)
+            except Exception as exc:
+                logging.getLogger(__name__).warning('AWS offline monitor unavailable: %s', type(exc).__name__)
+            await asyncio.sleep(5)
+
     @asynccontextmanager
     async def lifespan(app):
         cleanup = None
+        monitor = None
         if settings.database_url:
             svc.store.start()
         try:
             await tcp.start()
+            from . import cloud
+            if cloud.enabled():
+                monitor = asyncio.create_task(monitor_cloud())
             if settings.database_url:
                 cleanup = asyncio.create_task(prune_reports())
             try:
@@ -40,6 +56,10 @@ def create_app(settings=None, clock=None):
             finally:
                 await tcp.close()
         finally:
+            if monitor:
+                monitor.cancel()
+                with suppress(asyncio.CancelledError):
+                    await monitor
             if cleanup:
                 cleanup.cancel()
                 with suppress(asyncio.CancelledError):
@@ -53,6 +73,8 @@ def create_app(settings=None, clock=None):
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=['GET'])
     app.include_router(router)
+    from .cloud_api import router as cloud_router
+    app.include_router(cloud_router)
 
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, exc: DomainError):
