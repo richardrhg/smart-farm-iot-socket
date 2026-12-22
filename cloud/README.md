@@ -51,4 +51,4 @@ Lambda 依警示組合（signature）變化通知：新警示或組合改變寄�
 
 ## Verification
 
-見 docs/architecture/runbook.md 的驗收清單。單元測試以 mock 驗證邏輯，不取代 AWS 上的 mTLS、IoT Policy、Rule、Lambda、SNS、DynamoDB 與 Shadow 實測。
+部署、驗收與刪除步驟見 infra/README.md。單元測試以 mock 驗證邏輯，不取代 AWS 上的 mTLS、IoT Policy、Rule、Lambda、SNS、DynamoDB 與 Shadow 實測。
