@@ -30,7 +30,7 @@ image_tag() {
   [ -n "$FRONTEND" ] || die "frontend worktree not found; set FRONTEND_DIR"
   # Last commit that changed an image input, so docs/infra commits do not force a rebuild.
   local backend frontend
-  backend=$(git -C "$BACKEND" log -1 --format=%h --abbrev=8 -- app clients requirements.txt Dockerfile .dockerignore)
+  backend=$(git -C "$BACKEND" log -1 --format=%h --abbrev=8 -- app clients live requirements.txt Dockerfile .dockerignore)
   frontend=$(git -C "$FRONTEND" log -1 --format=%h --abbrev=8 -- . ':!*.md' ':!docs')
   echo "$backend-$frontend"
 }

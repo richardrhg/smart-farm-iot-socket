@@ -78,6 +78,11 @@ class SocketServer:
                         self.service.store.mark_replied(report, self.service.clock())
                     except Exception:
                         log.exception('Could not record Socket reply timestamp')
+                    for listener in self.service.report_listeners:
+                        try:
+                            listener(report, result.get('data') or {})
+                        except Exception:
+                            log.exception('Report listener failed')
                 if close:
                     break
         except (ConnectionError, OSError):

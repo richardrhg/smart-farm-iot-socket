@@ -398,3 +398,8 @@ def test_shutdown_does_not_wait_for_open_tcp_clients():
     worker.start()
     assert done.wait(5), 'lifespan shutdown hung on an idle TCP client'
     run.sock.close()
+
+
+def test_lambda_handles_heavy_rain(alerts):
+    assert alerts.handle(alert('00:00', ['HEAVY_RAIN']))['kind'] == 'alert'
+    assert alerts.sns.sent[-1]['alerts'] == ['HEAVY_RAIN']

@@ -4,6 +4,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
  && useradd --system --uid 10001 --no-create-home farm
 COPY app ./app
+COPY live ./live
 COPY clients/scenario_profiles.py ./clients/scenario_profiles.py
 ENV PYTHONUNBUFFERED=1
 USER 10001

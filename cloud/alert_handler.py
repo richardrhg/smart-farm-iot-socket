@@ -18,6 +18,7 @@ LABELS = {
     'LOW_SOIL_MOISTURE': '土壤含水率過低',
     'HIGH_AIR_TEMPERATURE': '氣溫過高',
     'LOW_TANK_LEVEL': '水箱水位過低',
+    'HEAVY_RAIN': '豪大雨',
     'DEVICE_OFFLINE': '設備離線',
 }
 
