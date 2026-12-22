@@ -8,11 +8,13 @@ class Store:
         self.reports = deque(maxlen=100)
         self.alert_started = {}
         self.last_record = None
+        self.last_report = None  # the report as a dict, for listeners
 
     def append(self, record):
         self.latest[record['device_id']] = record
         self.last_record = deepcopy(record)
         self.reports.appendleft(self.last_record)
+        self.last_report = self.last_record
 
     def get_latest(self, field_id, device_id):
         return self.latest.get(device_id)

@@ -14,7 +14,8 @@ class PostgresStore:
     def __init__(self, database_url):
         self.database_url = database_url
         self.connection = None
-        self.last_record = None
+        self.last_record = None  # row id, used by mark_replied
+        self.last_report = None  # the report as a dict, for listeners
         self.alert_started = {}
 
     def connect(self):
@@ -53,6 +54,7 @@ class PostgresStore:
 
     def append(self, record):
         source = record.get('source')
+        self.last_report = dict(record)
         self.last_record = self.db().execute('''
             INSERT INTO farm_reports
                 (request_id, field_id, device_id, reported_at, received_at, readings, source, reply_sent_at)

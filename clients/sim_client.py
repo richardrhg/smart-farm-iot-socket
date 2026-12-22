@@ -70,17 +70,32 @@ def exchange(sock, stream, message):
     reply = stream.readline(65536)
     if not reply:
         raise ConnectionError('Server closed connection')
-    print('RECV', reply.decode().strip(), flush=True)
+    print('RECV', reply.decode(errors='replace').strip(), flush=True)
+    try:
+        body = json.loads(reply)
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
 
 
-def report(sock, stream, args, simulator, provider, scenario):
+def report(sock, stream, args, simulator, provider, scenario, cloud=None):
     if args.status:
         exchange(sock, stream, dict(request_id=str(uuid.uuid4()), action='GET_STATUS', device_id=args.status))
         return
     for device, data, source in samples(args, simulator, provider, scenario):
-        exchange(sock, stream, dict(request_id=str(uuid.uuid4()), action='REPORT_DATA', device_id=device,
-                                    field_id=args.field, timestamp=datetime.now(timezone.utc).isoformat(),
-                                    data=data, source=source))
+        if cloud:
+            try:
+                data = cloud.prepare(device, data, scenario)
+            except Exception as exc:
+                print(f'AWS pump state unavailable ({type(exc).__name__}); using scenario values', flush=True)
+        message = dict(request_id=str(uuid.uuid4()), action='REPORT_DATA', device_id=device,
+                       field_id=args.field, timestamp=datetime.now(timezone.utc).isoformat(), data=data, source=source)
+        reply = exchange(sock, stream, message)
+        if cloud and reply.get('success'):
+            try:
+                cloud.publish(message, reply)
+            except Exception as exc:
+                print(f'AWS publish unavailable ({type(exc).__name__}); TCP reporting continues', flush=True)
 
 
 def disconnected(args, scenario):
@@ -123,6 +138,14 @@ def main():
     feed = ScenarioFeed(args.scenario_url) if args.scenario_url and not args.status and not args.invalid else None
     if feed:
         feed.start()
+    cloud = None
+    if os.getenv('IOT_ENDPOINT') and not args.status and not args.invalid:
+        try:
+            from .mqtt_cloud import MQTTCloud
+            cloud = MQTTCloud(args.client)
+        except Exception as exc:
+            # Missing certificates or library must not stop the TCP demo.
+            print(f'AWS MQTT disabled ({type(exc).__name__}: {exc}); TCP reporting continues', flush=True)
     paused = False
     print(f'Source={args.source}; report interval={args.interval}s; shared scenarios={bool(feed)}', flush=True)
     while True:
@@ -143,7 +166,7 @@ def main():
                         scenario = feed.snapshot() if feed else None
                         if disconnected(args, scenario):
                             break
-                        report(sock, stream, args, simulator, provider, scenario)
+                        report(sock, stream, args, simulator, provider, scenario, cloud)
                         if args.once or args.status or args.invalid:
                             return
                         time.sleep(max(0, args.interval - (time.monotonic() - cycle_start)))

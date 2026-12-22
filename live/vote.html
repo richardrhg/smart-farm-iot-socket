@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>今天誰決定天氣？｜智慧農田</title><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="material.css"><link rel="stylesheet" href="vote.css"></head>
+<body>
+<div class="scene" data-art="landscape"></div>
+<main>
+<header><strong><i data-art="leaf"></i>智慧農田</strong><span id="status">連線中</span></header>
+<div id="content">
+<div id="clock" hidden><b id="seconds" class="number">30</b> 秒</div>
+<h1 id="title">連接農田中…</h1><p id="hint" aria-live="polite"></p>
+<div id="choose" hidden>
+<button class="rain" data-side="rain"><i data-art="rain"></i>下大雨</button>
+<button class="drought" data-side="drought"><i data-art="drought"></i>大乾旱</button>
+</div>
+<div id="play" hidden>
+<button id="tap"><i id="face"></i><strong>用力點！</strong></button>
+<div id="myCount">你點了 <b class="number" id="mine">0</b> 下</div>
+</div>
+<i id="winner" hidden></i>
+<div id="totals" hidden><div class="pair"><span>下大雨 <b id="rainTotal">0</b></span><span><b id="droughtTotal">0</b> 大乾旱</span></div><div id="rope"></div></div>
+<p id="message" role="status"></p></div>
+<footer>第 21 組　／　智慧農田 IoT 監測平台</footer></main><div id="flying"></div>
+<script src="art.js"></script><script src="live.js"></script><script src="vote.js"></script></body></html>

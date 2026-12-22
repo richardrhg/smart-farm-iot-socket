@@ -21,11 +21,16 @@ class SocketServer:
 
     async def close(self):
         self.server.close()
-        await self.server.wait_closed()
+        # Close client connections first: since Python 3.12, wait_closed() waits for every
+        # open connection, so waiting before closing them would hang until Clients disconnect.
         for writer in list(self.connections):
             writer.close()
         if self.tasks:
             await asyncio.gather(*list(self.tasks), return_exceptions=True)
+        try:
+            await asyncio.wait_for(self.server.wait_closed(), 5)
+        except TimeoutError:
+            log.warning('TCP shutdown timed out waiting for a late connection')
 
     async def handle(self, reader, writer):
         task = asyncio.current_task()
@@ -54,6 +59,7 @@ class SocketServer:
                     if message.get('action') == 'REPORT_DATA':
                         # dispatch commits the report before any other connection runs.
                         report = self.service.store.last_record
+                        record = self.service.store.last_report
                     log.info('request_id=%s action=%s device=%s accepted', request_id, message.get('action'), message.get('device_id'))
                 except asyncio.IncompleteReadError:
                     break
@@ -73,6 +79,13 @@ class SocketServer:
                         self.service.store.mark_replied(report, self.service.clock())
                     except Exception:
                         log.exception('Could not record Socket reply timestamp')
+                    # The PostgreSQL store's handle is a row id; listeners get the report itself.
+                    record = dict(record, reply_sent_at=record.get('reply_sent_at') or self.service.clock().isoformat())
+                    for listener in self.service.report_listeners:
+                        try:
+                            listener(record, result.get('data') or {})
+                        except Exception:
+                            log.exception('Report listener failed')
                 if close:
                     break
         except (ConnectionError, OSError):

@@ -18,7 +18,7 @@ class Irrigation(BaseModel):
     pump_on: bool
     flow_rate: float = Field(ge=0, le=100)
 Readings = Soil | Weather | Rain | ObservedRain | Irrigation
-AlertCode = Literal['LOW_SOIL_MOISTURE', 'HIGH_AIR_TEMPERATURE', 'LOW_TANK_LEVEL', 'DEVICE_OFFLINE']
+AlertCode = Literal['LOW_SOIL_MOISTURE', 'HIGH_AIR_TEMPERATURE', 'LOW_TANK_LEVEL', 'HEAVY_RAIN', 'DEVICE_OFFLINE']
 ScenarioProfile = Literal['normal', 'rain', 'drought', 'watering']
 ScenarioName = Literal['normal', 'rain', 'drought', 'watering', 'disconnect']
 

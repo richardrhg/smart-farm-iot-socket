@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
 import logging
+import os
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +13,9 @@ from .services import Service
 from .models import DomainError, error_body
 from .socket_server import SocketServer
 from .api import router
+from . import live_vote
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 
 def create_app(settings=None, clock=None):
     settings = settings or Settings.from_env()
@@ -26,13 +30,29 @@ def create_app(settings=None, clock=None):
                 logging.getLogger(__name__).exception('Could not prune expired reports')
             await asyncio.sleep(900)
 
+    async def monitor_cloud():
+        from . import cloud
+        monitor = cloud.OfflineMonitor(settings.field_id)
+        while True:
+            try:
+                # dashboard() reads in-memory state on the loop; only the AWS publish leaves it.
+                devices = svc.dashboard()['devices']
+                await asyncio.to_thread(monitor.check, devices)
+            except Exception as exc:
+                logging.getLogger(__name__).warning('AWS offline monitor unavailable: %s', type(exc).__name__)
+            await asyncio.sleep(5)
+
     @asynccontextmanager
     async def lifespan(app):
         cleanup = None
+        monitor = None
         if settings.database_url:
             svc.store.start()
         try:
             await tcp.start()
+            from . import cloud
+            if cloud.enabled():
+                monitor = asyncio.create_task(monitor_cloud())
             if settings.database_url:
                 cleanup = asyncio.create_task(prune_reports())
             try:
@@ -40,6 +60,10 @@ def create_app(settings=None, clock=None):
             finally:
                 await tcp.close()
         finally:
+            if monitor:
+                monitor.cancel()
+                with suppress(asyncio.CancelledError):
+                    await monitor
             if cleanup:
                 cleanup.cancel()
                 with suppress(asyncio.CancelledError):
@@ -51,8 +75,17 @@ def create_app(settings=None, clock=None):
                   description='HTTP 與 TCP 5050 共用設備狀態。設定 PostgreSQL 後逐筆保存上報並提供七天歷史。')
     app.state.service, app.state.tcp = svc, tcp
     if settings.cors_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=['GET'])
+        app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=['GET', 'POST'],
+                           allow_headers=['Content-Type'])
     app.include_router(router)
+    from .cloud_api import router as cloud_router
+    app.include_router(cloud_router)
+    live_vote.setup(app, svc)
+    app.include_router(live_vote.router)
+    # Audience vote page and big screen (static files) are served from the same origin as the API.
+    live_dir = Path(os.getenv('LIVE_DIR', Path(__file__).resolve().parent.parent / 'live'))
+    if live_dir.is_dir():
+        app.mount('/live', StaticFiles(directory=live_dir, html=True), name='live')
 
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, exc: DomainError):

@@ -10,3 +10,5 @@ dist/
 .DS_Store
 *.pem
 *.key
+work/frontend-aws/
+infra/.state/

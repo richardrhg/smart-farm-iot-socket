@@ -4,3 +4,13 @@
 .pytest_cache
 .env
 **/.env
+*.pem
+*.key
+*.crt
+work
+docs
+tests
+cloud
+infra
+compose*.yaml
+README.md
