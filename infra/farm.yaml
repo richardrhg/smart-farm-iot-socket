@@ -542,6 +542,89 @@ Resources:
         BlockDeviceMappings:
           - DeviceName: /dev/xvda
             Ebs: {VolumeSize: 16, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+        # User data lives in the launch template: a new image tag makes a new template version,
+        # which replaces the instance so it boots fresh with the new images.
+        UserData:
+          Fn::Base64: !Join
+            - ''
+            - - !Sub |
+                  #!/bin/bash
+                  set -euo pipefail
+                  mkdir -p /opt/smart-farm
+                  cat > /opt/smart-farm/config.env <<'CONFIG'
+                  REGION=${AWS::Region}
+                  REGISTRY=${Registry}
+                  IMAGE_TAG=${ImageTag}
+                  PREFIX=${Prefix}
+                  LOG_GROUP=${ServerLogGroup}
+                  IOT_ENDPOINT=${IotEndpoint}
+                  PUMP_THING=${PumpThing}
+                  TELEMETRY_TABLE=${TelemetryTable}
+                  ALERTS_TABLE=${AlertsTable}
+                  POSTGRES_IMAGE=public.ecr.aws/docker/library/postgres:17.12-alpine
+                  CONFIG
+              - |
+                dnf install -y -q docker
+                systemctl enable --now docker
+                cat > /opt/smart-farm/start.sh <<'SCRIPT'
+                #!/bin/bash
+                # Secrets go to tmpfs env files; never echoed (no set -x).
+                set -euo pipefail
+                source /opt/smart-farm/config.env
+                umask 077
+                mkdir -p /run/smart-farm
+                param() { aws ssm get-parameter --region "$REGION" --with-decryption --name "/$PREFIX/server/$1" --query Parameter.Value --output text; }
+                PG=$(param postgres-password)
+                TOKEN=$(param demo-token)
+                printf 'POSTGRES_PASSWORD=%s\n' "$PG" > /run/smart-farm/postgres.env
+                printf 'DATABASE_URL=postgresql://farm:%s@farm-postgres/farm\nDEMO_CONTROL_TOKEN=%s\n' "$PG" "$TOKEN" > /run/smart-farm/server.env
+                printf 'DEMO_CONTROL_TOKEN=%s\n' "$TOKEN" > /run/smart-farm/web.env
+                unset PG TOKEN
+                aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+                docker pull -q "$REGISTRY/$PREFIX/server:$IMAGE_TAG"
+                docker pull -q "$REGISTRY/$PREFIX/web:$IMAGE_TAG"
+                docker logout "$REGISTRY" >/dev/null
+                docker pull -q "$POSTGRES_IMAGE"
+                docker network inspect farm >/dev/null 2>&1 || docker network create farm >/dev/null
+                logs() { echo "--log-driver=awslogs --log-opt awslogs-region=$REGION --log-opt awslogs-group=$LOG_GROUP --log-opt awslogs-stream=$1 --log-opt mode=non-blocking"; }
+                for name in farm-web farm-server farm-postgres; do docker rm -f "$name" >/dev/null 2>&1 || true; done
+                docker run -d --name farm-postgres --network farm --restart on-failure $(logs postgres) \
+                  --env-file /run/smart-farm/postgres.env -e POSTGRES_DB=farm -e POSTGRES_USER=farm \
+                  -v farm-data:/var/lib/postgresql/data \
+                  --health-cmd 'pg_isready -U farm -d farm' --health-interval 5s "$POSTGRES_IMAGE" >/dev/null
+                for i in $(seq 1 60); do
+                  [ "$(docker inspect -f '{{.State.Health.Status}}' farm-postgres)" = healthy ] && break
+                  sleep 2
+                done
+                docker run -d --name farm-server --network farm --restart on-failure $(logs server) \
+                  --env-file /run/smart-farm/server.env -e MODE=demo -e SOCKET_PORT=5050 -e AWS_REGION="$REGION" \
+                  -e IOT_ENDPOINT="$IOT_ENDPOINT" -e PUMP_THING="$PUMP_THING" \
+                  -e TELEMETRY_TABLE="$TELEMETRY_TABLE" -e ALERTS_TABLE="$ALERTS_TABLE" \
+                  -p 5050:5050 -p 8000:8000 "$REGISTRY/$PREFIX/server:$IMAGE_TAG" >/dev/null
+                docker run -d --name farm-web --network farm --restart on-failure $(logs web) \
+                  --env-file /run/smart-farm/web.env -e API_UPSTREAM=http://farm-server:8000 \
+                  -p 80:80 "$REGISTRY/$PREFIX/web:$IMAGE_TAG" >/dev/null
+                echo "smart-farm server containers started ($IMAGE_TAG)"
+                SCRIPT
+                chmod 700 /opt/smart-farm/start.sh
+                cat > /etc/systemd/system/smart-farm.service <<'UNIT'
+                [Unit]
+                Description=Smart Farm server containers
+                Requires=docker.service
+                After=docker.service network-online.target
+                Wants=network-online.target
+                [Service]
+                Type=oneshot
+                RemainAfterExit=yes
+                ExecStart=/opt/smart-farm/start.sh
+                ExecStop=/usr/bin/docker stop farm-web farm-server farm-postgres
+                Restart=on-failure
+                RestartSec=15
+                [Install]
+                WantedBy=multi-user.target
+                UNIT
+                systemctl daemon-reload
+                systemctl enable --now smart-farm.service
   ClientLaunchTemplate:
     Type: AWS::EC2::LaunchTemplate
     Properties:
@@ -550,6 +633,88 @@ Resources:
         BlockDeviceMappings:
           - DeviceName: /dev/xvda
             Ebs: {VolumeSize: 16, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+        # User data lives in the launch template: a new image tag makes a new template version,
+        # which replaces the instance so it boots fresh with the new images.
+        UserData:
+          Fn::Base64: !Join
+            - ''
+            - - !Sub |
+                  #!/bin/bash
+                  set -euo pipefail
+                  mkdir -p /opt/smart-farm
+                  cat > /opt/smart-farm/config.env <<'CONFIG'
+                  REGION=${AWS::Region}
+                  REGISTRY=${Registry}
+                  IMAGE_TAG=${ImageTag}
+                  PREFIX=${Prefix}
+                  LOG_GROUP=${ClientLogGroup}
+                  IOT_ENDPOINT=${IotEndpoint}
+                  PUMP_THING=${PumpThing}
+                  SERVER_HOST=${ServerInstance.PrivateIp}
+                  WEATHER_SOURCE=${WeatherSource}
+                  CERT_ID_A=${ClientACertificate.Id}
+                  CERT_ID_B=${ClientBCertificate.Id}
+                  CLIENT_ID_A=${ClientAThing}
+                  CLIENT_ID_B=${ClientBThing}
+                  CONFIG
+              - |
+                dnf install -y -q docker
+                systemctl enable --now docker
+                cat > /opt/smart-farm/start.sh <<'SCRIPT'
+                #!/bin/bash
+                # Keys go to tmpfs, readable only by the container user (uid 10001); never echoed.
+                set -euo pipefail
+                source /opt/smart-farm/config.env
+                umask 077
+                mkdir -p /run/smart-farm
+                param() { aws ssm get-parameter --region "$REGION" --with-decryption --name "/$PREFIX/client/$1" --query Parameter.Value --output text; }
+                CWA=$(param cwa-api-key 2>/dev/null || true)
+                printf 'CWA_API_KEY=%s\n' "$CWA" > /run/smart-farm/client.env
+                unset CWA
+                aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+                docker pull -q "$REGISTRY/$PREFIX/client:$IMAGE_TAG"
+                docker logout "$REGISTRY" >/dev/null
+                logs() { echo "--log-driver=awslogs --log-opt awslogs-region=$REGION --log-opt awslogs-group=$LOG_GROUP --log-opt awslogs-stream=$1 --log-opt mode=non-blocking"; }
+                for group in a b; do
+                  upper=$(echo "$group" | tr a-z A-Z)
+                  cert_var="CERT_ID_$upper"; client_var="CLIENT_ID_$upper"
+                  dir="/run/smart-farm/iot-$group"
+                  rm -rf "$dir"; mkdir -p "$dir"
+                  param "iot-key-$group" > "$dir/key.pem"
+                  aws iot describe-certificate --region "$REGION" --certificate-id "${!cert_var}" \
+                    --query certificateDescription.certificatePem --output text > "$dir/cert.pem"
+                  cp /etc/pki/tls/certs/ca-bundle.crt "$dir/ca.pem"
+                  chown -R 10001:10001 "$dir"; chmod 500 "$dir"; chmod 400 "$dir"/*
+                  docker rm -f "farm-client-$group" >/dev/null 2>&1 || true
+                  docker run -d --name "farm-client-$group" --restart on-failure $(logs "client-$group") \
+                    --env-file /run/smart-farm/client.env -e CWA_COUNTY=雲林縣 \
+                    -e IOT_ENDPOINT="$IOT_ENDPOINT" -e "IOT_CLIENT_ID_$upper=${!client_var}" -e PUMP_THING="$PUMP_THING" \
+                    -e IOT_CA_FILE=/run/iot/ca.pem -e IOT_CERT_FILE=/run/iot/cert.pem -e IOT_KEY_FILE=/run/iot/key.pem \
+                    -e SCENARIO_URL="http://$SERVER_HOST:8000/api/v1/scenario" -v "$dir:/run/iot:ro" \
+                    "$REGISTRY/$PREFIX/client:$IMAGE_TAG" --host "$SERVER_HOST" --client "$group" --interval 1 \
+                    --source "$WEATHER_SOURCE" >/dev/null
+                done
+                echo "smart-farm client containers started ($IMAGE_TAG)"
+                SCRIPT
+                chmod 700 /opt/smart-farm/start.sh
+                cat > /etc/systemd/system/smart-farm.service <<'UNIT'
+                [Unit]
+                Description=Smart Farm client containers
+                Requires=docker.service
+                After=docker.service network-online.target
+                Wants=network-online.target
+                [Service]
+                Type=oneshot
+                RemainAfterExit=yes
+                ExecStart=/opt/smart-farm/start.sh
+                ExecStop=/usr/bin/docker stop farm-client-a farm-client-b
+                Restart=on-failure
+                RestartSec=15
+                [Install]
+                WantedBy=multi-user.target
+                UNIT
+                systemctl daemon-reload
+                systemctl enable --now smart-farm.service
 
   ServerInstance:
     Type: AWS::EC2::Instance
@@ -562,87 +727,6 @@ Resources:
       SubnetId: !Ref PrivateSubnetA
       SecurityGroupIds: [!Ref ServerSecurityGroup]
       Tags: [{Key: Name, Value: !Sub '${Prefix}-server'}]
-      UserData:
-        Fn::Base64: !Join
-          - ''
-          - - !Sub |
-                #!/bin/bash
-                set -euo pipefail
-                mkdir -p /opt/smart-farm
-                cat > /opt/smart-farm/config.env <<'CONFIG'
-                REGION=${AWS::Region}
-                REGISTRY=${Registry}
-                IMAGE_TAG=${ImageTag}
-                PREFIX=${Prefix}
-                LOG_GROUP=${ServerLogGroup}
-                IOT_ENDPOINT=${IotEndpoint}
-                PUMP_THING=${PumpThing}
-                TELEMETRY_TABLE=${TelemetryTable}
-                ALERTS_TABLE=${AlertsTable}
-                POSTGRES_IMAGE=public.ecr.aws/docker/library/postgres:17.12-alpine
-                CONFIG
-            - |
-              dnf install -y -q docker
-              systemctl enable --now docker
-              cat > /opt/smart-farm/start.sh <<'SCRIPT'
-              #!/bin/bash
-              # Secrets go to tmpfs env files; never echoed (no set -x).
-              set -euo pipefail
-              source /opt/smart-farm/config.env
-              umask 077
-              mkdir -p /run/smart-farm
-              param() { aws ssm get-parameter --region "$REGION" --with-decryption --name "/$PREFIX/server/$1" --query Parameter.Value --output text; }
-              PG=$(param postgres-password)
-              TOKEN=$(param demo-token)
-              printf 'POSTGRES_PASSWORD=%s\n' "$PG" > /run/smart-farm/postgres.env
-              printf 'DATABASE_URL=postgresql://farm:%s@farm-postgres/farm\nDEMO_CONTROL_TOKEN=%s\n' "$PG" "$TOKEN" > /run/smart-farm/server.env
-              printf 'DEMO_CONTROL_TOKEN=%s\n' "$TOKEN" > /run/smart-farm/web.env
-              unset PG TOKEN
-              aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
-              docker pull -q "$REGISTRY/$PREFIX/server:$IMAGE_TAG"
-              docker pull -q "$REGISTRY/$PREFIX/web:$IMAGE_TAG"
-              docker logout "$REGISTRY" >/dev/null
-              docker pull -q "$POSTGRES_IMAGE"
-              docker network inspect farm >/dev/null 2>&1 || docker network create farm >/dev/null
-              logs() { echo "--log-driver=awslogs --log-opt awslogs-region=$REGION --log-opt awslogs-group=$LOG_GROUP --log-opt awslogs-stream=$1 --log-opt mode=non-blocking"; }
-              for name in farm-web farm-server farm-postgres; do docker rm -f "$name" >/dev/null 2>&1 || true; done
-              docker run -d --name farm-postgres --network farm --restart on-failure $(logs postgres) \
-                --env-file /run/smart-farm/postgres.env -e POSTGRES_DB=farm -e POSTGRES_USER=farm \
-                -v farm-data:/var/lib/postgresql/data \
-                --health-cmd 'pg_isready -U farm -d farm' --health-interval 5s "$POSTGRES_IMAGE" >/dev/null
-              for i in $(seq 1 60); do
-                [ "$(docker inspect -f '{{.State.Health.Status}}' farm-postgres)" = healthy ] && break
-                sleep 2
-              done
-              docker run -d --name farm-server --network farm --restart on-failure $(logs server) \
-                --env-file /run/smart-farm/server.env -e MODE=demo -e SOCKET_PORT=5050 -e AWS_REGION="$REGION" \
-                -e IOT_ENDPOINT="$IOT_ENDPOINT" -e PUMP_THING="$PUMP_THING" \
-                -e TELEMETRY_TABLE="$TELEMETRY_TABLE" -e ALERTS_TABLE="$ALERTS_TABLE" \
-                -p 5050:5050 -p 8000:8000 "$REGISTRY/$PREFIX/server:$IMAGE_TAG" >/dev/null
-              docker run -d --name farm-web --network farm --restart on-failure $(logs web) \
-                --env-file /run/smart-farm/web.env -e API_UPSTREAM=http://farm-server:8000 \
-                -p 80:80 "$REGISTRY/$PREFIX/web:$IMAGE_TAG" >/dev/null
-              echo "smart-farm server containers started ($IMAGE_TAG)"
-              SCRIPT
-              chmod 700 /opt/smart-farm/start.sh
-              cat > /etc/systemd/system/smart-farm.service <<'UNIT'
-              [Unit]
-              Description=Smart Farm server containers
-              Requires=docker.service
-              After=docker.service network-online.target
-              Wants=network-online.target
-              [Service]
-              Type=oneshot
-              RemainAfterExit=yes
-              ExecStart=/opt/smart-farm/start.sh
-              ExecStop=/usr/bin/docker stop farm-web farm-server farm-postgres
-              Restart=on-failure
-              RestartSec=15
-              [Install]
-              WantedBy=multi-user.target
-              UNIT
-              systemctl daemon-reload
-              systemctl enable --now smart-farm.service
 
   ClientInstance:
     Type: AWS::EC2::Instance
@@ -655,86 +739,6 @@ Resources:
       SubnetId: !Ref PrivateSubnetA
       SecurityGroupIds: [!Ref ClientSecurityGroup]
       Tags: [{Key: Name, Value: !Sub '${Prefix}-client'}]
-      UserData:
-        Fn::Base64: !Join
-          - ''
-          - - !Sub |
-                #!/bin/bash
-                set -euo pipefail
-                mkdir -p /opt/smart-farm
-                cat > /opt/smart-farm/config.env <<'CONFIG'
-                REGION=${AWS::Region}
-                REGISTRY=${Registry}
-                IMAGE_TAG=${ImageTag}
-                PREFIX=${Prefix}
-                LOG_GROUP=${ClientLogGroup}
-                IOT_ENDPOINT=${IotEndpoint}
-                PUMP_THING=${PumpThing}
-                SERVER_HOST=${ServerInstance.PrivateIp}
-                WEATHER_SOURCE=${WeatherSource}
-                CERT_ID_A=${ClientACertificate.Id}
-                CERT_ID_B=${ClientBCertificate.Id}
-                CLIENT_ID_A=${ClientAThing}
-                CLIENT_ID_B=${ClientBThing}
-                CONFIG
-            - |
-              dnf install -y -q docker
-              systemctl enable --now docker
-              cat > /opt/smart-farm/start.sh <<'SCRIPT'
-              #!/bin/bash
-              # Keys go to tmpfs, readable only by the container user (uid 10001); never echoed.
-              set -euo pipefail
-              source /opt/smart-farm/config.env
-              umask 077
-              mkdir -p /run/smart-farm
-              param() { aws ssm get-parameter --region "$REGION" --with-decryption --name "/$PREFIX/client/$1" --query Parameter.Value --output text; }
-              CWA=$(param cwa-api-key 2>/dev/null || true)
-              printf 'CWA_API_KEY=%s\n' "$CWA" > /run/smart-farm/client.env
-              unset CWA
-              aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
-              docker pull -q "$REGISTRY/$PREFIX/client:$IMAGE_TAG"
-              docker logout "$REGISTRY" >/dev/null
-              logs() { echo "--log-driver=awslogs --log-opt awslogs-region=$REGION --log-opt awslogs-group=$LOG_GROUP --log-opt awslogs-stream=$1 --log-opt mode=non-blocking"; }
-              for group in a b; do
-                upper=$(echo "$group" | tr a-z A-Z)
-                cert_var="CERT_ID_$upper"; client_var="CLIENT_ID_$upper"
-                dir="/run/smart-farm/iot-$group"
-                rm -rf "$dir"; mkdir -p "$dir"
-                param "iot-key-$group" > "$dir/key.pem"
-                aws iot describe-certificate --region "$REGION" --certificate-id "${!cert_var}" \
-                  --query certificateDescription.certificatePem --output text > "$dir/cert.pem"
-                cp /etc/pki/tls/certs/ca-bundle.crt "$dir/ca.pem"
-                chown -R 10001:10001 "$dir"; chmod 500 "$dir"; chmod 400 "$dir"/*
-                docker rm -f "farm-client-$group" >/dev/null 2>&1 || true
-                docker run -d --name "farm-client-$group" --restart on-failure $(logs "client-$group") \
-                  --env-file /run/smart-farm/client.env -e CWA_COUNTY=雲林縣 \
-                  -e IOT_ENDPOINT="$IOT_ENDPOINT" -e "IOT_CLIENT_ID_$upper=${!client_var}" -e PUMP_THING="$PUMP_THING" \
-                  -e IOT_CA_FILE=/run/iot/ca.pem -e IOT_CERT_FILE=/run/iot/cert.pem -e IOT_KEY_FILE=/run/iot/key.pem \
-                  -e SCENARIO_URL="http://$SERVER_HOST:8000/api/v1/scenario" -v "$dir:/run/iot:ro" \
-                  "$REGISTRY/$PREFIX/client:$IMAGE_TAG" --host "$SERVER_HOST" --client "$group" --interval 1 \
-                  --source "$WEATHER_SOURCE" >/dev/null
-              done
-              echo "smart-farm client containers started ($IMAGE_TAG)"
-              SCRIPT
-              chmod 700 /opt/smart-farm/start.sh
-              cat > /etc/systemd/system/smart-farm.service <<'UNIT'
-              [Unit]
-              Description=Smart Farm client containers
-              Requires=docker.service
-              After=docker.service network-online.target
-              Wants=network-online.target
-              [Service]
-              Type=oneshot
-              RemainAfterExit=yes
-              ExecStart=/opt/smart-farm/start.sh
-              ExecStop=/usr/bin/docker stop farm-client-a farm-client-b
-              Restart=on-failure
-              RestartSec=15
-              [Install]
-              WantedBy=multi-user.target
-              UNIT
-              systemctl daemon-reload
-              systemctl enable --now smart-farm.service
 
   # ---------------- Load balancer ----------------
   LoadBalancer:
