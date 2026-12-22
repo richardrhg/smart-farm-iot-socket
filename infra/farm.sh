@@ -302,7 +302,7 @@ cmd_verify() {
   FAILED=0
   local url server client origin
   url=$(stack_output "$APP_STACK" Url); server=$(stack_output "$APP_STACK" ServerInstanceId); client=$(stack_output "$APP_STACK" ClientInstanceId)
-  origin=$url
+  origin=$(echo "$url" | tr "[:upper:]" "[:lower:]")  # browsers and the ALB lowercase the host
   say "Waiting for the ALB target (up to 6 minutes)"
   for _ in $(seq 1 36); do curl -fsS -m 5 "$url/api/v1/health" >/dev/null 2>&1 && break; sleep 10; printf '.'; done; echo
   say "Checks against $url"
