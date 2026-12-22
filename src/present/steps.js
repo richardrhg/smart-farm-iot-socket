@@ -1,0 +1,81 @@
+// 投影只留提示。按 N 可查看補充說明。
+export const STEPS = [
+  {
+    id: 'opening',
+    kind: 'opening',
+    notes: '動畫結束後停在首頁。準備好再按 → 開始報告。',
+  },
+  {
+    id: 'browse',
+    kind: 'browse',
+    // No target or timer. The dashboard owns all pointer interactions.
+  },
+  {
+    id: 'intro',
+    kind: 'callout',
+    target: '.field-overview',
+    title: '田裡缺水，誰來提醒？',
+    points: ['探針量土壤水分', '水分太低，手機就通知'],
+    notes: 'Client A 負責土壤和氣象，B 負責雨量和灌溉。四台設備每秒上報，伺服器判斷是否需要通知農夫。',
+  },
+  {
+    id: 'layers',
+    kind: 'diagram',
+    target: '#device-soil-01 .device-meta',
+    title: '點「最後接收」看這筆封包',
+    // 0 獨立架構頁，1–5 送出，6–10 接收，11 對照手機投票
+    sub: 12,
+    notes: [
+      '點「最後接收」，看土壤探針的讀數如何從 Client A 送到伺服器。',
+      '應用層用自訂協定。一行 UTF-8 JSON，以換行結尾。action 是 REPORT_DATA，Server 回覆同一個 request_id。',
+      '傳輸層使用 TCP，目的埠 5050，來源埠由系統分配。持續使用同一條連線，靠序號、確認與重傳依序交付。',
+      '網路層從 Client EC2 私有 IP 送往 Server EC2 私有 IP，在 VPC 內路由。Security Group 只讓 Client 連 5050。',
+      '資料連結層包成乙太網路訊框，透過 ARP 找到下一跳的 MAC，由 AWS 虛擬網路轉送。',
+      '實體層將位元串流轉成資料中心光纖和網路線上的光與電訊號。',
+      '接收端從訊號還原位元。實體層負責轉換訊號，不會另加標頭。單機預演在記憶體內傳遞。',
+      '乙太網路介面檢查訊框與 FCS，取出 IP 封包。這裡示意實體鏈路，雲端虛擬網卡不一定看得到 FCS。',
+      '目的主機確認目的 IP，依 IP 標頭中的協定欄位，把資料交給 TCP。',
+      'TCP 檢查並按序重組位元組，送到對應的連線。一次讀取不一定剛好是一筆上報。',
+      '伺服器讀到換行才解析 JSON，驗證讀數，再用相同的 request_id 回覆。',
+      '手機透過 Wi-Fi 和網際網路投票。HTTP 和設備協定都走 TCP，應用層格式和目的埠不同。',
+    ],
+  },
+  {
+    id: 'tcp',
+    kind: 'callout',
+    target: '.flow-nav',
+    title: 'TCP 如何送對每一筆？',
+    live: 'report',
+    points: ['換行分筆，編號配對', '斷線後自動重連'],
+    notes: 'TCP 依序交付位元組。伺服器讀到換行才解析，單筆上限 16 KB。回覆帶相同編號。展示模式下，20 秒未收到有效上報就標為離線，設備每 3 秒重試。',
+  },
+  {
+    id: 'vote',
+    kind: 'vote',
+    target: ['.scenario-dock', '.scenario-control'],
+    title: '換你決定天氣',
+    notes: '掃碼選下大雨或大乾旱，再連續點擊。每批點擊都會飛進平台。',
+  },
+  {
+    id: 'react',
+    kind: 'callout',
+    target: ['.alerts', 'section[aria-label="設備"]'],
+    title: '農田有什麼變化？',
+    live: 'events',
+    notes: '投票改變情境，兩個 Client 經 TCP 上報新讀數。超過門檻後，看警示，再看手機。',
+  },
+  {
+    id: 'improve',
+    kind: 'callout',
+    target: '.field-overview',
+    title: '這次，把智慧農田搬上雲',
+    live: 'cloud',
+    notes: '相較第一次作業，這次的改進是把智慧農田平台部署到 AWS。',
+  },
+  {
+    id: 'close',
+    kind: 'closing',
+    title: '剛剛那則通知，就是你們按出來的。',
+    notes: '剛剛那則通知，就是你們按出來的。謝謝大家。',
+  },
+];

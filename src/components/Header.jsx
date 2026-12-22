@@ -48,6 +48,8 @@ export function ThemeButton({ theme, onThemeChange }) {
 }
 
 export default function Header({ data, intervalSeconds, spinning, onRefresh, theme, onThemeChange }) {
+  // Keep the presentation in its original tab when exploring the socket view.
+  const presenting = new URLSearchParams(window.location.search).has('present');
   return (
     <header className="farm-header">
       <div className="farm-title">
@@ -62,7 +64,7 @@ export default function Header({ data, intervalSeconds, spinning, onRefresh, the
           <div className="farm-updated-every">每 {intervalSeconds} 秒自動更新</div>
         </div>
         <div className="farm-buttons">
-          <a className="flow-nav" href="/socket">Socket 資料流</a>
+          <a className="flow-nav" href="/socket" target={presenting ? '_blank' : undefined} rel="noopener">Socket 資料流</a>
           <ThemeButton theme={theme} onThemeChange={onThemeChange} />
           <button type="button" className="btn-primary" onClick={onRefresh}>
             <svg aria-hidden="true" className={spinning ? 'spinning' : undefined} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">

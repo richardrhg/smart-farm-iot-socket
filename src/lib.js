@@ -12,6 +12,7 @@ export const ALERT_LABEL = {
   LOW_SOIL_MOISTURE: '土壤偏乾',
   HIGH_AIR_TEMPERATURE: '氣溫過高',
   LOW_TANK_LEVEL: '水位過低',
+  HEAVY_RAIN: '大雨',
   DEVICE_OFFLINE: '設備離線',
 };
 
@@ -26,6 +27,7 @@ export const ALERT_READING = {
   LOW_SOIL_MOISTURE: { label: '含水率', unit: '%', threshold: 30 },
   HIGH_AIR_TEMPERATURE: { label: '氣溫', unit: '°C', threshold: 35 },
   LOW_TANK_LEVEL: { label: '水箱水位', unit: '%', threshold: 20 },
+  HEAVY_RAIN: { label: '降雨強度', unit: 'mm/h', threshold: 40 },
 };
 
 export const TREND_MAX_POINTS = 12;
@@ -34,7 +36,7 @@ export const TREND_MAX_POINTS = 12;
 export const TRENDS = [
   { type: 'soil', field: 'soil_moisture', label: '土壤含水率', unit: '%', percent: true, code: 'LOW_SOIL_MOISTURE', thresholdLabel: '偏乾門檻', side: '低於' },
   { type: 'weather', field: 'air_temperature', label: '氣溫', unit: '°C', code: 'HIGH_AIR_TEMPERATURE', thresholdLabel: '過高門檻', side: '高於' },
-  { type: 'rain', field: 'rainfall_rate', label: '降雨強度', unit: 'mm/h', floorZero: true },
+  { type: 'rain', field: 'rainfall_rate', label: '降雨強度', unit: 'mm/h', floorZero: true, code: 'HEAVY_RAIN', thresholdLabel: '大雨門檻', side: '達到' },
   { type: 'irrigation', field: 'tank_level', label: '水箱水位', unit: '%', percent: true, code: 'LOW_TANK_LEVEL', thresholdLabel: '過低門檻', side: '低於' },
 ];
 
