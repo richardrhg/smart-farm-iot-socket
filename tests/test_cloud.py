@@ -469,3 +469,14 @@ def test_telegram_setup_finds_chats():
         dict(message=dict(chat=dict(id=-100, title='農田'))),
         dict(my_chat_member=dict(chat=dict(id=-9, title='舊群組'), new_chat_member=dict(status='kicked'))),
     ]) == [(-100, '農田'), (7, 'A')]
+
+
+def test_telegram_shows_current_readings(alerts, telegram):
+    alerts.handle(dict(alert('00:00', ['LOW_SOIL_MOISTURE']),
+                       readings=dict(soil_moisture=27.96, soil_temperature=26)))
+    alerts.handle(dict(alert('00:10', status='offline'), readings=dict(tank_level=75, pump_on=False, flow_rate=0)))
+    alerts.handle(dict(alert('00:20'), readings=['bad']))
+    low, offline, recovered = (body['text'] for _, body in telegram.sent)
+    assert low.endswith('目前數值：\n・土壤含水率：28.0%\n・土壤溫度：26.0°C')
+    assert offline.endswith('離線前最後數值：\n・水箱水位：75.0%\n・流量：0.0 L/min\n・幫浦：關閉')
+    assert '數值' not in recovered

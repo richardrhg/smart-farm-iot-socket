@@ -27,6 +27,12 @@ LABELS = {
     'DEVICE_OFFLINE': '設備離線',
 }
 DEVICES = {'soil-01': '土壤探針', 'weather-01': '氣象站', 'rain-01': '雨量計', 'irrigation-01': '灌溉設備'}
+READINGS = {
+    'soil_moisture': ('土壤含水率', '%'), 'soil_temperature': ('土壤溫度', '°C'),
+    'air_temperature': ('氣溫', '°C'), 'relative_humidity': ('相對濕度', '%'),
+    'rainfall_rate': ('降雨強度', ' mm/h'), 'rainfall_past_hour': ('過去一小時雨量', ' mm'),
+    'tank_level': ('水箱水位', '%'), 'flow_rate': ('流量', ' L/min'), 'pump_on': ('幫浦', ''),
+}
 TAIPEI = timezone(timedelta(hours=8))
 
 
@@ -65,7 +71,18 @@ def save_state(table, device, signature, timestamp):
         return False  # a newer event already won
 
 
-def send_telegram(device, kind, summary, timestamp):
+def describe_readings(readings):
+    lines = []
+    for key, (label, unit) in READINGS.items():
+        value = readings.get(key) if isinstance(readings, dict) else None
+        if isinstance(value, bool):
+            lines.append(f"・{label}：{'開啟' if value else '關閉'}")
+        elif isinstance(value, (int, float)):
+            lines.append(f'・{label}：{value:.1f}{unit}')
+    return lines
+
+
+def send_telegram(device, kind, summary, timestamp, readings, offline):
     """Best effort. Never log the exception text or URL: the URL contains the bot token."""
     name = os.environ.get('TELEGRAM_PARAMETER')
     if not name:
@@ -76,6 +93,9 @@ def send_telegram(device, kind, summary, timestamp):
         when = datetime.fromisoformat(timestamp).astimezone(TAIPEI).strftime('%m/%d %H:%M:%S')
         text = (f"{'🚨 農田警示' if kind == 'alert' else '✅ 恢復正常'}\n"
                 f'設備：{DEVICES.get(device, device)}（{device}）\n狀況：{summary}\n時間：{when}')
+        values = describe_readings(readings)
+        if values:
+            text += '\n' + '\n'.join(['離線前最後數值：' if offline else '目前數值：', *values])
         request = urllib.request.Request(
             f"https://api.telegram.org/bot{target['token']}/sendMessage",
             json.dumps({'chat_id': target['chat_id'], 'text': text}).encode(),
@@ -120,5 +140,5 @@ def handler(event, context):
                                 'ts': timestamp, 'request_id': request_id}, ensure_ascii=False))
     saved = save_state(table, device, signature, timestamp)
     if saved and (active or previous):
-        send_telegram(device, kind, text, timestamp)
+        send_telegram(device, kind, text, timestamp, event.get('readings'), 'DEVICE_OFFLINE' in active)
     return {'changed': True, 'kind': kind}
