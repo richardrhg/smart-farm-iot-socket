@@ -28,8 +28,8 @@
 1. 前端用這個分支。後端使用支援投票的 `feature/live-vote` 或已整合相同 API 的版本。把本分支的整個 `live/` 複製至後端根目錄，或在後端指定 `LIVE_DIR` 指向該目錄。Docker 後端可掛載至 `/srv/live`。原有 Vite 和 nginx 都會將 `/live/` 及 `/api/` 轉至後端。
 2. 後端使用 `MODE=demo`、非空白的 `DEMO_CONTROL_TOKEN` 及單一 worker。兩個 Client 啟動時均帶 `--scenario-url http://<server>:8000/api/v1/scenario`，上報走 TCP 5050。真機推播須設定 `NTFY_TOPIC` 並由農夫手機訂閱該主題。
 3. 本機開發執行 `npm ci`、`npm run dev`。Vite 預設轉至 localhost 的 8000 埠，其他位址以 `VITE_API_TARGET` 設定。正式建置執行 `npm run build`。用 V2 nginx 時設定相同的控制碼及正確的 `API_UPSTREAM`，並沿用其同源限制。直連開發環境若回傳 403，請在投票卡輸入控制碼，按 Enter 再按 S。勿把控制碼寫進網址、程式或 Git。
-4. 用手機可連線的網址開啟 `/?present=1`，QR Code 預設指向同網域的 `/live/vote.html`。若平台只在 127.0.0.1，請在同一台電腦開另一個分頁測試，實體手機無法使用該回送網址。用 `vote` 參數可指定另一個完整投票網址，必須連到同一個投票後端。
-5. 預設圖示為兩台 EC2，可用 `client` 與 `server` 指定實際的私有 IP。單機 Docker 加 `&deploy=local`，兩個本機程序直接連線加 `&deploy=loopback`。講稿仍以正式展示環境為主，請依實際部署調整。
+4. 用手機可連線的網址開啟 `/?present=1`，QR Code 預設指向同網域的 `/live/vote.html`。若平台只在 127.0.0.1，請在同一台電腦開另一個分頁測試，實體手機無法使用該回送網址。投票網址固定為同網域，不能用網址參數改。
+5. 預設圖示為兩台 EC2。架構圖上的私有 IP 由後端 `/api/v1/demo/network` 依實際 TCP 5050 連線自動提供（只回傳私有位址），不從網址帶入。單機 Docker 加 `&deploy=local`，兩個本機程序直接連線加 `&deploy=loopback`。講稿仍以正式展示環境為主，請依實際部署調整。
 
 ## 操作
 

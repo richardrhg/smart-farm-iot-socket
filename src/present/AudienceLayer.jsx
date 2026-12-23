@@ -49,6 +49,7 @@ export function useDemoEvents(enabled) {
     on('state', d => {
       clearInterval(poll); poll = null; setConnected(true); apply(d);
     });
+    on('join', d => setState(s => s && { ...s, players:d.players }));
     on('tap', d => {
       if (lastTap.current.length < MAX_FLYING) lastTap.current.push(d);
       setState(s => s && { ...s, totals:d.totals });

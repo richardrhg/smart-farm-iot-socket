@@ -133,12 +133,14 @@ export function drawField(canvas, rain) {
     box('#f38c65', -50, -50, 1700, 1000);
     shadow(7);
     poly('#ffb167', -50, 179, 464, 206, 940, 189, 1660, 222, 1660, 660, -50, 660);
-    oval('#ffe483', 1082, 286 + t * 6, 159);
-    clouds(306 + t * 16, 134, 1.22);
-    clouds(1334 + t * 10, 201, 0.88);
-    clouds(843 + t * 22, 276, 0.42);
+    // The scene keeps playing after the story, so drifting things wrap around instead of leaving.
+    const drift = (x, v) => ((x + t * v + 400) % 2400) - 400;
+    oval('#ffe483', 1082, 286 + Math.min(t, 6) * 6, 159);
+    clouds(drift(306, 16), 134, 1.22);
+    clouds(drift(1334, 10), 201, 0.88);
+    clouds(drift(843, 22), 276, 0.42);
     for (let i = 0; i < 3; i++) {
-      let x = 545 + 90 * i + t * 57,
+      let x = drift(545 + 90 * i, 57),
         y = 185 - 29 * i + (i === 2 ? 39 : 0),
         h = 11 * Math.cos(t * 8 + i);
       line(ink, 6, x - 23, y - h, x, y + 6, x + 20, y - h);
@@ -335,7 +337,7 @@ export function drawField(canvas, rain) {
           x = rand() * 1600 - y * 0.22;
         line('#c7e8f699', 4, x, y, x - 6, y + 22);
       }
-      const reach = 1110 - Math.max(0, t - 2.35) * 215;
+      const reach = Math.max(-60, 1110 - Math.max(0, t - 2.35) * 215);
       poly('#60b3bd', reach, 820, 1220, 801, 1600, 792, 1600, 871, 1110, 845, reach, 856);
       for (let i = 0; i < 10; i++) {
         const x = 1600 - ((i * 103 + t * 180) % 1050);
