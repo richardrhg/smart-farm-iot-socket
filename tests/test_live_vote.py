@@ -157,3 +157,18 @@ def test_reports_reach_the_feed_when_the_store_handle_is_a_row_id(live):
     assert replied == [42]
     assert len(reports) == 1 and reports[0]['device_id'] == 'soil-01' and reports[0]['reply_sent_at']
     assert [d['code'] for e, d in events if e == 'alert'] == ['LOW_SOIL_MOISTURE']
+
+
+def test_network_reports_the_tcp_link_addresses(live, monkeypatch):
+    app, http, port, now, events = live
+    assert http.get(f'{BASE}/network').json()['data'] == dict(client_ip=None, server_ip=None)
+    assert send(port, report(data=dict(soil_moisture=50, soil_temperature=26)))['success']
+    assert http.get(f'{BASE}/network').json()['data'] == dict(client_ip='127.0.0.1', server_ip='127.0.0.1')
+    monkeypatch.setenv('HOST_IP', '10.20.10.22')
+    assert http.get(f'{BASE}/network').json()['data']['server_ip'] == '10.20.10.22'
+
+
+def test_network_withholds_public_addresses():
+    assert live_vote.private_ip('8.8.8.8') is None
+    assert live_vote.private_ip('::ffff:10.0.0.5') == '10.0.0.5'
+    assert live_vote.private_ip('not-an-ip') is None and live_vote.private_ip(None) is None

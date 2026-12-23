@@ -596,8 +596,11 @@ Resources:
                   [ "$(docker inspect -f '{{.State.Health.Status}}' farm-postgres)" = healthy ] && break
                   sleep 2
                 done
+                # The container only sees its bridge address; pass the host's private IP for the presentation.
+                IMDS_TOKEN=$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+                HOST_IP=$(curl -fsS -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4 || true)
                 docker run -d --name farm-server --network farm --restart on-failure $(logs server) \
-                  --env-file /run/smart-farm/server.env -e MODE=demo -e SOCKET_PORT=5050 -e AWS_REGION="$REGION" \
+                  --env-file /run/smart-farm/server.env -e MODE=demo -e SOCKET_PORT=5050 -e AWS_REGION="$REGION" -e HOST_IP="$HOST_IP" \
                   -e IOT_ENDPOINT="$IOT_ENDPOINT" -e PUMP_THING="$PUMP_THING" \
                   -e TELEMETRY_TABLE="$TELEMETRY_TABLE" -e ALERTS_TABLE="$ALERTS_TABLE" \
                   -p 5050:5050 -p 8000:8000 "$REGISTRY/$PREFIX/server:$IMAGE_TAG" >/dev/null

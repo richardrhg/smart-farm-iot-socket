@@ -7,6 +7,7 @@ LiveFeed streams votes, reports, alerts and push notices to the big screen (SSE)
 """
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -25,6 +26,9 @@ log = logging.getLogger('uvicorn.error.live')
 
 MAX_TAPS_PER_REQUEST = 30
 MAX_REQUESTS_PER_SECOND = 5
+# Taps are merged per side and sent to SSE subscribers at most this often, so 70 phones tapping
+# do not turn every request into one message per subscriber.
+TAP_FLUSH_SECONDS = 0.2
 HEARTBEAT_SECONDS = 15
 PUSH_REPEAT_SECONDS = 60
 SIDES = ('rain', 'drought')
@@ -59,13 +63,14 @@ class LiveFeed:
 
     def publish(self, event, data):
         self.seq += 1
+        text = sse(self.seq, event, data)  # serialized once, shared by every subscriber
         for q in list(self.subs):
             if q.full():
                 try:
                     q.get_nowait()
                 except asyncio.QueueEmpty:
                     pass
-            q.put_nowait((self.seq, event, data))
+            q.put_nowait(text)
 
 
 def sse(seq, event, data):
@@ -149,6 +154,7 @@ class VoteEngine:
         self.feed, self.clock, self.set_scenario = feed, clock, set_scenario
         self.round_id = 0
         self.timer = None
+        self.flusher = None
         self.lock = asyncio.Lock()
         self._clear('idle')
 
@@ -159,6 +165,10 @@ class VoteEngine:
         self.winner = self.scenario = self.error = None
         self.tie_break = False
         self.sides, self.recent = {}, {}
+        self.pending = dict(rain=0, drought=0)
+        if getattr(self, 'flusher', None):
+            self.flusher.cancel()
+        self.flusher = None
 
     def snapshot(self):
         return dict(round_id=self.round_id, phase=self.phase,
@@ -235,10 +245,25 @@ class VoteEngine:
             if self._join(client_id, side) != side:
                 raise DomainError('SIDE_LOCKED', '選邊後不能換邊', 409)
             self.totals[side] += taps
-            self.feed.publish('tap', dict(side=side, taps=taps, client=short_id(client_id),
-                                          at=self.clock().isoformat(), totals=dict(self.totals)))
+            self.pending[side] += taps
+            if self.flusher is None:
+                self.flusher = asyncio.create_task(self._flush_later())
             return dict(round_id=self.round_id, accepted=taps, totals=dict(self.totals),
                         ends_at=self.ends_at.isoformat())
+
+    async def _flush_later(self):
+        await asyncio.sleep(TAP_FLUSH_SECONDS)
+        async with self.lock:
+            self.flusher = None
+            self._flush_taps()
+
+    def _flush_taps(self):
+        # One event per side with the taps merged since the last flush; totals are the running sum.
+        for side, taps in self.pending.items():
+            if taps:
+                self.feed.publish('tap', dict(side=side, taps=taps, at=self.clock().isoformat(),
+                                              totals=dict(self.totals)))
+        self.pending = dict(rain=0, drought=0)
 
     async def _close_later(self, seconds, round_id):
         await asyncio.sleep(seconds)
@@ -248,6 +273,10 @@ class VoteEngine:
         async with self.lock:
             if self.round_id != round_id or self.phase != 'open':
                 return
+            if self.flusher:
+                self.flusher.cancel()
+                self.flusher = None
+            self._flush_taps()
             rain, drought = self.totals['rain'], self.totals['drought']
             self.tie_break = rain == drought
             self.winner = secrets.choice(SIDES) if self.tie_break else ('rain' if rain > drought else 'drought')
@@ -357,11 +386,29 @@ async def event_stream(feed, engine, request=None, heartbeat=HEARTBEAT_SECONDS):
             if request is not None and await request.is_disconnected():
                 break
             try:
-                yield sse(*await asyncio.wait_for(q.get(), timeout=heartbeat))
+                yield await asyncio.wait_for(q.get(), timeout=heartbeat)
             except asyncio.TimeoutError:
                 yield ': ping\n\n'
     finally:
         feed.unsubscribe(q)
+
+
+def private_ip(value):
+    """Only private or loopback addresses are shown; anything else is withheld."""
+    try:
+        ip = ipaddress.ip_address(value)
+    except (TypeError, ValueError):
+        return None
+    ip = getattr(ip, 'ipv4_mapped', None) or ip
+    return str(ip) if ip.is_private or ip.is_loopback else None
+
+
+@router.get('/network')
+async def network(request: Request):
+    """Addresses of the live TCP 5050 link for the presentation's network-layer label."""
+    client, server = request.app.state.service.tcp_addresses or (None, None)
+    # Inside a container the socket's own address is the container's; HOST_IP is the host's.
+    return ok(dict(client_ip=private_ip(client), server_ip=private_ip(os.getenv('HOST_IP') or server)))
 
 
 @router.get('/events')

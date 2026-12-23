@@ -305,6 +305,11 @@ cmd_verify() {
   origin=$(echo "$url" | tr "[:upper:]" "[:lower:]")  # browsers and the ALB lowercase the host
   say "Waiting for the ALB target (up to 6 minutes)"
   for _ in $(seq 1 36); do curl -fsS -m 5 "$url/api/v1/health" >/dev/null 2>&1 && break; sleep 10; printf '.'; done; echo
+  # The Client host can finish booting a few minutes after the Server; give its devices time to report.
+  for _ in $(seq 1 18); do
+    curl -fsS -m 5 "$url/api/v1/dashboard" 2>/dev/null | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["data"]["summary"]["online_devices"]!=4)' 2>/dev/null && break
+    sleep 10; printf '.'
+  done; echo
   say "Checks against $url"
   check "ALB health via nginx -> API" "curl -fsS -m 5 '$url/api/v1/health' >/dev/null"
   check "Web page served" "curl -fsS -m 5 '$url/' | grep -qi '<html'"

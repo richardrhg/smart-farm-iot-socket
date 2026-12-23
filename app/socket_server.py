@@ -37,6 +37,7 @@ class SocketServer:
         self.tasks.add(task)
         self.connections.add(writer)
         peer = writer.get_extra_info('peername')
+        local = writer.get_extra_info('sockname')
         log.info('Client connected: %s', peer)
         try:
             while True:
@@ -75,6 +76,8 @@ class SocketServer:
                 writer.write((json.dumps(result, ensure_ascii=False, allow_nan=False) + '\n').encode())
                 await writer.drain()
                 if report is not None:
+                    if peer and local:
+                        self.service.tcp_addresses = (peer[0], local[0])
                     try:
                         self.service.store.mark_replied(report, self.service.clock())
                     except Exception:
