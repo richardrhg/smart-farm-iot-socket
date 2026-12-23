@@ -24,7 +24,7 @@ const LAYERS = [
     name: '網路層',
     send: ['IP 封包', '加上 IP 標頭，指定來源與目的位址'],
     receive: ['TCP 區段', '確認目的 IP，移除 IP 標頭，交給 TCP'],
-    label: () => `IP　${PRESENT.clientIp} → ${PRESENT.serverIp}`,
+    label: () => `IP　${network.client || PRESENT.clientIp} → ${network.server || PRESENT.serverIp}`,
   },
   {
     key: 'link',
@@ -47,6 +47,9 @@ const LAYERS = [
 ];
 
 const text = (v) => (typeof v === 'function' ? v() : v);
+
+// Real addresses of the TCP 5050 link, read from the backend (never from the URL).
+const network = { client: null, server: null };
 
 // Drop an exported diagram here to replace just the overview. Vite bundles it at build time.
 const diagrams = import.meta.glob('./aws-architecture.{svg,png,webp,jpg}', { eager: true, import: 'default' });
@@ -140,6 +143,20 @@ function Packet({ depth, report, receiving }) {
 }
 
 export default function LayerDiagram({ sub, report }) {
+  const [, setNetworkVersion] = useState(0);
+  useEffect(() => {
+    let stopped = false;
+    fetch('/api/v1/demo/network', { cache: 'no-store' })
+      .then((response) => response.json())
+      .then((body) => {
+        if (stopped || !body?.success) return;
+        network.client = body.data.client_ip;
+        network.server = body.data.server_ip;
+        setNetworkVersion((n) => n + 1);
+      })
+      .catch(() => { /* keep the descriptive labels */ });
+    return () => { stopped = true; };
+  }, []);
   // Follow one actual reading through both stacks even as the live farm updates.
   const [sample, setSample] = useState(report);
   useEffect(() => {

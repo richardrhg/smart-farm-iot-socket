@@ -103,6 +103,6 @@ nginx.conf.template      靜態檔、SPA fallback、/api/ 反向代理到 ${API_
 | Esc | 暫時隱藏簡報層 |
 | S / E / R | 投票步驟：開始 30 秒、提早結算、重來（第一次要輸入展示控制碼） |
 
-網址參數：`vote=` 投票頁網址（QR Code 用，預設 `/live/vote.html`）、`client=`、`server=` 架構圖上的私有 IP、`deploy=local` 改成單機 Docker 的說法、`seconds=` 投票秒數。
+網址參數只有 `deploy=local`（改成單機 Docker 的說法）與 `seconds=`（投票秒數，5–120）。投票網址固定為同網域的 `/live/vote.html`；架構圖上的私有 IP 由後端 `/api/v1/demo/network` 依實際 TCP 連線自動提供，不從網址帶入。
 經過 nginx 時，投票控制（`/api/v1/demo/admin/`）和情境控制一樣由 nginx 帶上 `DEMO_CONTROL_TOKEN`，主持人不用輸入；`/live/` 手機投票頁與 `/api/v1/demo/events` 即時事件也由 nginx 轉給後端。
 開場動畫放在 `public/present/opening.mp4`，沒有檔案時會顯示標題卡。投票相關的 API 在後端分支 `feature/live-vote`。
