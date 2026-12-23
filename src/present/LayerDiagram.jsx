@@ -55,16 +55,66 @@ const network = { client: null, server: null };
 const diagrams = import.meta.glob('./aws-architecture.{svg,png,webp,jpg}', { eager: true, import: 'default' });
 const architecture = Object.values(diagrams)[0];
 
-function Overview({ transport, webPort }) {
+// Close-ups of the 16:9 AWS diagram, in its 3200×1800 pixels: each hugs one group box
+// (VPC, build and deploy, IoT Core, data and operations), and everything else is masked.
+const px = (x0, y0, x1, y1) => ({ x: x0 / 3200, y: y0 / 1800, w: (x1 - x0) / 3200, h: (y1 - y0) / 1800 });
+const ZOOMS = [
+  { title: 'VPC 網路：ALB、NAT、兩台 EC2', ...px(376, 304, 1832, 1246) },
+  { title: '部署與建置：CloudFormation → CodeBuild → ECR', ...px(418, 1262, 1832, 1732) },
+  { title: 'AWS IoT Core：MQTT、Device Shadow、IoT Rule', ...px(1848, 304, 3112, 798) },
+  { title: '雲端資料、警示與監控', ...px(1848, 804, 3112, 1732) },
+];
+
+// The network-flow diagram: the first four paths into AWS (see docs/architecture/aws-network-flow.html).
+const flows = import.meta.glob('./aws-network-flow.{svg,png,webp,jpg}', { eager: true, import: 'default' });
+const flow = Object.values(flows)[0];
+
+// Overview pages before the five-layer walk: the architecture and its four close-ups,
+// then the network flow on a single page.
+const PAGES = aws && architecture ? [
+  { src: architecture },
+  ...ZOOMS.map((zoom, i) => ({ src: architecture, zoom, tag: `${i + 1} / ${ZOOMS.length}　${zoom.title}` })),
+  ...(flow ? [{ src: flow }] : []),
+] : [null];
+export const OVERVIEW_STEPS = PAGES.length;
+
+// Scale the region to fit the frame and centre it; the window marks the region's place in the frame.
+function zoomLayout(zoom) {
+  if (!zoom) return { image: { transform: 'none' }, window: { left: '0%', top: '0%', width: '100%', height: '100%' } };
+  const scale = Math.min(1 / zoom.w, 1 / zoom.h);
+  const tx = 0.5 - scale * (zoom.x + zoom.w / 2);
+  const ty = 0.5 - scale * (zoom.y + zoom.h / 2);
+  const pct = (v) => `${v * 100}%`;
+  return {
+    image: { transform: `translate(${pct(tx)}, ${pct(ty)}) scale(${scale})` },
+    window: { left: pct(tx + scale * zoom.x), top: pct(ty + scale * zoom.y), width: pct(scale * zoom.w), height: pct(scale * zoom.h) },
+  };
+}
+
+function Overview({ transport, webPort, page = 0 }) {
+  const current = PAGES[page];
+  if (current) {
+    const layout = zoomLayout(current.zoom);
+    const mask = current.zoom ? ' on' : '';
+    // The diagrams carry their own titles, so they take the whole screen.
+    return (
+      <section className="pr-aws-full" aria-label={current.src === flow ? '網路流量怎麼跑進 AWS' : 'AWS 雲端架構'}>
+        <div className="pr-aws-frame">
+          <img key={current.src} className="pr-aws-image" src={current.src}
+            alt={current.src === flow ? '網路流量怎麼跑進 AWS' : '智慧農田 AWS 架構圖'} style={layout.image} />
+          <div className={`pr-zoom-window${mask}`} style={layout.window} aria-hidden="true" />
+        </div>
+        {current.tag && <span className="pr-zoom-tag">{current.tag}</span>}
+      </section>
+    );
+  }
   return (
     <section className="pr-diagram pr-overview" aria-label="系統架構">
       <div className="pr-heading">
         <b>智慧農田</b>
         <h2>{aws ? 'AWS 雲端架構' : '本機系統架構'}</h2>
       </div>
-      {aws && architecture ? (
-        <img className="pr-aws-image" src={architecture} alt="智慧農田 AWS 架構圖" />
-      ) : (
+      {(
         <div className="pr-arch">
           <div className="pr-host pr-client">
             <span className="pr-host-name">{aws ? 'Client EC2' : loopback ? '本機 Client' : 'Client 容器'}</span>
@@ -142,7 +192,9 @@ function Packet({ depth, report, receiving }) {
   );
 }
 
-export default function LayerDiagram({ sub, report }) {
+export default function LayerDiagram({ sub: page, report }) {
+  // Pages 0 … OVERVIEW_STEPS-1 are the architecture overview; the layer walk follows.
+  const sub = Math.max(0, page - (OVERVIEW_STEPS - 1));
   const [, setNetworkVersion] = useState(0);
   useEffect(() => {
     let stopped = false;
@@ -170,7 +222,7 @@ export default function LayerDiagram({ sub, report }) {
   const url = new URL(PRESENT.voteUrl, location.href);
   const transport = url.protocol === 'https:' ? 'HTTPS' : 'HTTP';
   const webPort = url.port || (transport === 'HTTPS' ? '443' : '80');
-  if (sub === 0) return <Overview transport={transport} webPort={webPort} />;
+  if (page < OVERVIEW_STEPS) return <Overview transport={transport} webPort={webPort} page={page} />;
   return (
     <section className="pr-diagram pr-detail" aria-label="五層封裝與解封裝">
       <div className="pr-heading">

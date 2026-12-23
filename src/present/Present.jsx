@@ -2,11 +2,53 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PRESENT } from './config.js';
 import { STEPS } from './steps.js';
 import Closing from './Closing.jsx';
-import LayerDiagram from './LayerDiagram.jsx';
+import LayerDiagram, { OVERVIEW_STEPS } from './LayerDiagram.jsx';
+import artSource from '../../live/art.js?raw';
 import { FlyingPackets, useDemoEvents } from './AudienceLayer.jsx';
 import './present.css';
 
 const TOKEN_KEY = 'farm21-demo-token';
+
+// Reuse the phone page's rain and drought characters (bundled at build time, no network fetch).
+const ART = (() => {
+  try {
+    return new Function(`${artSource.replace(/^document\.querySelectorAll.*$/m, '')}\nreturn Art;`)();
+  } catch { return {}; }
+})();
+const SIDE = { rain: '下大雨', drought: '大乾旱' };
+
+// Big-screen result once the vote closes: who won, by how much, and whether the platform switched.
+function Winner({ state, totals, players }) {
+  const side = state.winner;
+  const fmt = (n) => n.toLocaleString('zh-TW');
+  const voters = players.rain + players.drought;
+  const status = { result: '結算完成', applying: '平台切換情境中…', applied: '平台已套用新情境', error: '情境切換失敗' }[state.phase];
+  return (
+    <section className={`pr-full pr-winner ${side}`} aria-live="assertive">
+      <div className="pr-winner-card">
+        {ART[side] && <div className="pr-winner-art" dangerouslySetInnerHTML={{ __html: ART[side] }} />}
+        {voters > 0 ? (
+          <>
+            <h1>{SIDE[side]} 獲勝！</h1>
+            <div className="pr-winner-score">
+              <span className="rain">下雨 <b>{fmt(totals.rain)}</b><small>{fmt(players.rain)} 人</small></span>
+              <span>vs</span>
+              <span className="drought">乾旱 <b>{fmt(totals.drought)}</b><small>{fmt(players.drought)} 人</small></span>
+            </div>
+            <p>{state.tie_break ? '平手抽籤　' : ''}共 {fmt(voters)} 人投票</p>
+          </>
+        ) : (
+          <>
+            {/* Nobody voted: the server drew a side, so say so instead of showing 0 vs 0. */}
+            <h1>這輪沒有人投票</h1>
+            <p>隨機抽中：{SIDE[side]}</p>
+          </>
+        )}
+        <p className="pr-muted">{status}　按 → 看農田的變化，按 R 重來</p>
+      </div>
+    </section>
+  );
+}
 
 // target 可以是一個選擇器或一串備選，回傳第一個找得到的元素。
 function findTarget(target) {
@@ -177,6 +219,7 @@ export default function Present() {
   const video = useRef(null);
 
   const step = STEPS[index];
+  const pages = step.kind === 'diagram' ? step.sub + OVERVIEW_STEPS - 1 : 0;
   const focus = step.id === 'intro' ? INTRO_TARGETS : step.target;
   const rect = useTargetRect(hidden ? null : focus);
   const ending = useRef(null);
@@ -202,7 +245,7 @@ export default function Present() {
     setVideoState('ready');
     const next = Math.max(0, Math.min(STEPS.length - 1, index + delta));
     if (STEPS[next].kind === 'browse') setNotes(false);
-    setSub(delta < 0 && STEPS[next].kind === 'diagram' ? STEPS[next].sub - 1 : -1);
+    setSub(delta < 0 && STEPS[next].kind === 'diagram' ? STEPS[next].sub + OVERVIEW_STEPS - 2 : -1);
     setIndex(next);
   }, [index]);
 
@@ -215,9 +258,9 @@ export default function Present() {
         return;
       }
     }
-    if (step.kind === 'diagram' && sub < step.sub - 1) { setSub((s) => s + 1); return; }
+    if (step.kind === 'diagram' && sub < pages - 1) { setSub((s) => s + 1); return; }
     go(1);
-  }, [step, sub, videoState, go]);
+  }, [step, sub, pages, videoState, go]);
 
   const backward = useCallback(() => {
     if (step.kind === 'diagram' && sub > -1) { setSub((s) => s - 1); return; }
@@ -288,7 +331,11 @@ export default function Present() {
   };
   const soilReport = reports.find((r) => r.device_id === 'soil-01');
   const latestReport = reports[0];
-  const notesText = Array.isArray(step.notes) ? step.notes[Math.max(0, sub)] : step.notes;
+  // Close-up pages of the architecture share their own notes; the layer walk keeps its numbering.
+  const layerSub = Math.max(0, sub - (OVERVIEW_STEPS - 1));
+  const notesText = step.kind === 'diagram' && sub > 0 && sub < OVERVIEW_STEPS
+    ? step.zoomNotes?.[sub - 1]
+    : Array.isArray(step.notes) ? step.notes[step.kind === 'diagram' ? layerSub : Math.max(0, sub)] : step.notes;
   const totals = events.state?.totals || { rain: 0, drought: 0 };
   const sum = totals.rain + totals.drought;
   const players = { rain: events.state?.players?.rain || 0, drought: events.state?.players?.drought || 0 };
@@ -397,11 +444,14 @@ export default function Present() {
       )}
 
       {flight && <FlyingPackets lastTap={events.lastTap} />}
+      {step.kind === 'vote' && settled && events.state?.winner && !flight && (
+        <Winner state={events.state} totals={totals} players={players} />
+      )}
 
       {step.kind === 'diagram' && (
         <div className={`pr-full pr-layer-view${diagramOpen ? ' open' : ''}`} aria-hidden={!diagramOpen}>
           {diagramOpen && <LayerDiagram sub={sub} report={soilReport} />}
-          {diagramOpen && sub > 0 && qr && <div className="pr-qr-ticket"><img className="pr-qr-corner" src={qr} alt="投票頁 QR Code，現在可以先掃" /><b>掃碼選邊</b></div>}
+          {diagramOpen && sub >= OVERVIEW_STEPS && qr && <div className="pr-qr-ticket"><img className="pr-qr-corner" src={qr} alt="投票頁 QR Code，現在可以先掃" /><b>掃碼選邊</b></div>}
         </div>
       )}
 

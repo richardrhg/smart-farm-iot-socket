@@ -1,29 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
 import { drawField } from './field.js';
 
-function Field({ rain }) {
+function Field({ rain, play }) {
   const canvas = useRef(null);
+  const paint = useRef(null);
+  // Mount early and draw the first frame (it builds the paper texture, ~50 ms) while the quote is
+  // still on screen, so switching to the field does not stall.
   useEffect(() => {
-    const paint = drawField(canvas.current, rain);
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
-      paint(4);
-      return;
-    }
-    // Keep the same stop-motion cadence as the opening, then hold the last frame.
-    let frame = 0;
-    paint(0);
-    const timer = setInterval(() => {
-      paint(++frame / 12);
-      if (frame === 60) clearInterval(timer);
-    }, 1000 / 12);
-    return () => clearInterval(timer);
+    paint.current = drawField(canvas.current, rain);
+    const warm = setTimeout(() => paint.current(0), 400);
+    return () => clearTimeout(warm);
   }, [rain]);
+  useEffect(() => {
+    if (!play) return undefined;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      paint.current(4);
+      return undefined;
+    }
+    // Paint at 24 fps and keep going: the farmer keeps working and the rain keeps falling
+    // instead of freezing on the last frame while the presenter is still talking.
+    let frame = 0;
+    paint.current(0);
+    const timer = setInterval(() => paint.current(++frame / 24), 1000 / 24);
+    return () => clearInterval(timer);
+  }, [play, rain]);
   return (
     <canvas
       ref={canvas}
+      className={play ? 'on' : undefined}
       width="1600"
       height="900"
+      aria-hidden={!play}
       aria-label={rain ? '農夫走進田裡，疏通水溝' : '農夫走進田裡，為作物澆水'}
     />
   );
@@ -50,7 +57,7 @@ export default function Closing({ count, voters = 0, winner, title }) {
         </div>
       )}
       {scene === 'quote' && <h1>{title}</h1>}
-      {scene === 'field' && <Field rain={winner === 'rain'} />}
+      <Field rain={winner === 'rain'} play={scene === 'field'} />
     </section>
   );
 }
