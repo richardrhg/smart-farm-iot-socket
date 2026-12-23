@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smart Farm AWS tooling: check | plan | build | deploy | verify | outputs | destroy
+# Smart Farm AWS tooling: check | plan | build | deploy | verify | outputs | telegram | destroy
 # Never prints secrets. Billable steps (build, deploy) ask for confirmation unless FARM_CONFIRM=yes.
 set -euo pipefail
 
@@ -352,6 +352,14 @@ pump_round_trip() {  # url origin true|false|null
   return 1
 }
 
+cmd_telegram() {
+  aws sts get-caller-identity >/dev/null 2>&1 || die "AWS session expired; run: aws login"
+  local value
+  value=$(python3 "$HERE/telegram_setup.py") || die "Telegram not set up"
+  printf '%s' "$value" | put_secret "/$PREFIX/alerts/telegram"
+  say "Saved encrypted in SSM (/$PREFIX/alerts/telegram)"
+}
+
 cmd_destroy() {
   confirm "Delete stacks $APP_STACK and $BUILD_STACK, ECR images, artifacts, logs and /$PREFIX/* secrets. Data is not recoverable."
   CERT_IDS=""
@@ -395,6 +403,6 @@ cmd_leftovers() {
 }
 
 case "${1:-}" in
-  check|plan|build|deploy|verify|outputs|destroy|leftovers) "cmd_$1" ;;
-  *) echo "usage: $0 {check|plan|build|deploy|verify|outputs|destroy|leftovers}"; exit 2 ;;
+  check|plan|build|deploy|verify|outputs|telegram|destroy|leftovers) "cmd_$1" ;;
+  *) echo "usage: $0 {check|plan|build|deploy|verify|outputs|telegram|destroy|leftovers}"; exit 2 ;;
 esac
