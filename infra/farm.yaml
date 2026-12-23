@@ -304,6 +304,9 @@ Resources:
               - Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt AlertDeadLetterQueue.Arn
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Prefix}/alerts/telegram'
   AlertFunction:
     Type: AWS::Lambda::Function
     DependsOn: AlertFunctionLogGroup
@@ -317,7 +320,11 @@ Resources:
       Role: !GetAtt AlertFunctionRole.Arn
       Code: {S3Bucket: !Ref ArtifactBucket, S3Key: !Ref LambdaKey}
       Environment:
-        Variables: {ALERTS_TABLE: !Ref AlertsTable, ALERT_TOPIC_ARN: !Ref AlertTopic}
+        Variables:
+          ALERTS_TABLE: !Ref AlertsTable
+          ALERT_TOPIC_ARN: !Ref AlertTopic
+          # SecureString written by `infra/farm.sh telegram`; alerts skip Telegram until it exists.
+          TELEGRAM_PARAMETER: !Sub '/${Prefix}/alerts/telegram'
   AlertFunctionInvokeConfig:
     Type: AWS::Lambda::EventInvokeConfig
     Properties:

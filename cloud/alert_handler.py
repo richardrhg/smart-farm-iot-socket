@@ -3,13 +3,18 @@
 Delivery is at-least-once: SNS and DynamoDB are not one transaction, and Lambda
 retries a failed invocation, so a rare duplicate Email is possible. Suppression
 state is saved only after SNS accepts the message, so a failed send is retried.
+Telegram is sent once after that, best effort: its failure is logged and never
+blocks or repeats the Email.
 """
 import json
 import os
 import time
-from datetime import datetime, timezone
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 RETENTION_SECONDS = 7 * 24 * 3600
@@ -21,6 +26,8 @@ LABELS = {
     'HEAVY_RAIN': '豪大雨',
     'DEVICE_OFFLINE': '設備離線',
 }
+DEVICES = {'soil-01': '土壤探針', 'weather-01': '氣象站', 'rain-01': '雨量計', 'irrigation-01': '灌溉設備'}
+TAIPEI = timezone(timedelta(hours=8))
 
 
 def utc_ts(value):
@@ -58,6 +65,33 @@ def save_state(table, device, signature, timestamp):
         return False  # a newer event already won
 
 
+def send_telegram(device, kind, summary, timestamp):
+    """Best effort. Never log the exception text or URL: the URL contains the bot token."""
+    name = os.environ.get('TELEGRAM_PARAMETER')
+    if not name:
+        return
+    try:
+        ssm = boto3.client('ssm', config=Config(connect_timeout=2, read_timeout=2, retries={'max_attempts': 0}))
+        target = json.loads(ssm.get_parameter(Name=name, WithDecryption=True)['Parameter']['Value'])
+        when = datetime.fromisoformat(timestamp).astimezone(TAIPEI).strftime('%m/%d %H:%M:%S')
+        text = (f"{'🚨 農田警示' if kind == 'alert' else '✅ 恢復正常'}\n"
+                f'設備：{DEVICES.get(device, device)}（{device}）\n狀況：{summary}\n時間：{when}')
+        request = urllib.request.Request(
+            f"https://api.telegram.org/bot{target['token']}/sendMessage",
+            json.dumps({'chat_id': target['chat_id'], 'text': text}).encode(),
+            {'Content-Type': 'application/json'})
+        with urllib.request.urlopen(request, timeout=3):
+            pass
+    except ClientError as exc:
+        code = exc.response['Error']['Code']
+        if code != 'ParameterNotFound':  # not set up is a normal state
+            print(json.dumps({'telegram_failed': code}))
+    except urllib.error.HTTPError as exc:
+        print(json.dumps({'telegram_failed': exc.code}))
+    except Exception as exc:
+        print(json.dumps({'telegram_failed': type(exc).__name__}))
+
+
 def handler(event, context):
     parsed = parse(event)
     if not parsed:
@@ -84,5 +118,7 @@ def handler(event, context):
             TopicArn=os.environ['ALERT_TOPIC_ARN'], Subject=f'Smart Farm {device} {kind}',
             Message=json.dumps({'device_id': device, 'kind': kind, 'alerts': active, 'summary': text,
                                 'ts': timestamp, 'request_id': request_id}, ensure_ascii=False))
-    save_state(table, device, signature, timestamp)
+    saved = save_state(table, device, signature, timestamp)
+    if saved and (active or previous):
+        send_telegram(device, kind, text, timestamp)
     return {'changed': True, 'kind': kind}

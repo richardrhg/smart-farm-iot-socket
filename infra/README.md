@@ -6,7 +6,8 @@
 |---|---|
 | `build.yaml` | stack `smart-farm-build`：3 個 ECR repo（tag 不可變、刪 stack 時自動清空）、存放原始碼與 Lambda 的 S3 bucket、ARM64 CodeBuild |
 | `farm.yaml` | stack `smart-farm`：VPC、ALB、NAT、私有 EC2、IAM、SSM、IoT Core、DynamoDB、Lambda、SNS、CloudWatch、Flow Logs |
-| `farm.sh` | `check` / `plan` / `build` / `deploy` / `verify` / `outputs` / `destroy` / `leftovers` |
+| `farm.sh` | `check` / `plan` / `build` / `deploy` / `verify` / `outputs` / `telegram` / `destroy` / `leftovers` |
+| `telegram_setup.py` | `farm.sh telegram` 用：輸入 bot token、選聊天室、發測試訊息 |
 
 ## 架構
 
@@ -88,6 +89,13 @@ infra/farm.sh outputs    # Url、Instance ID、資料表名稱等
 | `FRONTEND_DIR` | `../smart-farm-iot-socket-frontend-aws` | 前端 repo 位置 |
 
 例：`ALERT_EMAIL=me@example.com infra/farm.sh deploy`
+
+### Telegram 告警（選用）
+
+1. 用 @BotFather 建立機器人，加進群組後在群組傳 `/start@機器人帳號`（或私訊它 `/start`）。
+2. 執行 `infra/farm.sh telegram`，貼上 token（不會顯示）、選聊天室，會收到測試訊息。
+
+token 與聊天室以 SecureString 存在 SSM `/smart-farm/alerts/telegram`，不進 Git、日誌或 CloudFormation。設定後立即生效，不用重新部署。每次警示變化只嘗試一次，失敗記在 Lambda 日誌，不影響 Email。`destroy` 會一併刪除，重新部署後要再設定一次。
 
 ### verify 檢查項目
 

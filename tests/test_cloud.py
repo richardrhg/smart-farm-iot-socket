@@ -1,4 +1,6 @@
+import contextlib
 import json
+import urllib.error
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -403,3 +405,67 @@ def test_shutdown_does_not_wait_for_open_tcp_clients():
 def test_lambda_handles_heavy_rain(alerts):
     assert alerts.handle(alert('00:00', ['HEAVY_RAIN']))['kind'] == 'alert'
     assert alerts.sns.sent[-1]['alerts'] == ['HEAVY_RAIN']
+
+
+@pytest.fixture
+def telegram(alerts, monkeypatch):
+    from cloud import alert_handler
+    calls = SimpleNamespace(sent=[], error=None, missing=False)
+    sns = alert_handler.boto3.client('sns')
+
+    def get_parameter(**kwargs):
+        assert kwargs == dict(Name='/smart-farm/alerts/telegram', WithDecryption=True)
+        if calls.missing:
+            raise alert_handler.ClientError({'Error': {'Code': 'ParameterNotFound'}}, 'GetParameter')
+        return {'Parameter': {'Value': json.dumps({'token': '123:SECRET', 'chat_id': -5})}}
+
+    def urlopen(request, timeout):
+        calls.sent.append((request.full_url, json.loads(request.data)))
+        if calls.error:
+            raise calls.error
+        return contextlib.nullcontext()
+    monkeypatch.setenv('TELEGRAM_PARAMETER', '/smart-farm/alerts/telegram')
+    monkeypatch.setattr(alert_handler.boto3, 'client',
+                        lambda name, **_: SimpleNamespace(get_parameter=get_parameter) if name == 'ssm' else sns)
+    monkeypatch.setattr(alert_handler.urllib.request, 'urlopen', urlopen)
+    return calls
+
+
+def test_telegram_sent_once_per_change(alerts, telegram):
+    alerts.handle(alert('00:00', ['LOW_SOIL_MOISTURE']))
+    alerts.handle(alert('00:10', ['LOW_SOIL_MOISTURE']))
+    alerts.handle(alert('00:20'))
+    assert [url for url, _ in telegram.sent] == ['https://api.telegram.org/bot123:SECRET/sendMessage'] * 2
+    first, second = (body for _, body in telegram.sent)
+    assert first['chat_id'] == -5
+    assert '土壤探針' in first['text'] and '土壤含水率過低' in first['text'] and '12/22 08:00:00' in first['text']
+    assert '恢復正常' in second['text']
+
+
+def test_telegram_failure_keeps_email_and_hides_token(alerts, telegram, capsys):
+    for minute, error in enumerate([OSError('bot123:SECRET unreachable'),
+                                    urllib.error.HTTPError('https://x/bot123:SECRET', 403, 'no', {}, None)]):
+        telegram.error = error
+        codes = [['LOW_SOIL_MOISTURE'], []][minute]
+        assert alerts.handle(alert(f'0{minute}:00', codes))['changed']
+        assert not alerts.handle(alert(f'0{minute}:30', codes))['changed']
+    out = capsys.readouterr().out
+    assert len(alerts.sns.sent) == len(telegram.sent) == 2
+    assert 'telegram_failed' in out and '403' in out and 'SECRET' not in out
+
+
+def test_telegram_not_configured_is_silent(alerts, telegram, capsys):
+    telegram.missing = True
+    assert alerts.handle(alert('00:00', ['LOW_SOIL_MOISTURE']))['changed']
+    assert not telegram.sent and not capsys.readouterr().out
+
+
+def test_telegram_setup_finds_chats():
+    from infra.telegram_setup import find_chats
+    group = dict(id=-1, title='農田')
+    assert find_chats([
+        dict(message=dict(chat=dict(id=7, first_name='A'))),
+        dict(message=dict(chat=group, migrate_to_chat_id=-100)),
+        dict(message=dict(chat=dict(id=-100, title='農田'))),
+        dict(my_chat_member=dict(chat=dict(id=-9, title='舊群組'), new_chat_member=dict(status='kicked'))),
+    ]) == [(-100, '農田'), (7, 'A')]
