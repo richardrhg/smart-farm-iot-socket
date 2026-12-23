@@ -314,7 +314,7 @@ class TapIn(JoinIn):
 
 
 class StartIn(BaseModel):
-    duration_s: int = Field(30, ge=5, le=120)
+    duration_s: int = Field(15, ge=5, le=120)
 
 
 def setup(app, service):

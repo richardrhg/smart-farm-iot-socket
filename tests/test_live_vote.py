@@ -172,3 +172,9 @@ def test_network_withholds_public_addresses():
     assert live_vote.private_ip('8.8.8.8') is None
     assert live_vote.private_ip('::ffff:10.0.0.5') == '10.0.0.5'
     assert live_vote.private_ip('not-an-ip') is None and live_vote.private_ip(None) is None
+
+
+def test_round_defaults_to_15_seconds(live):
+    app, http, _, now, _ = live
+    started = http.post(f'{BASE}/admin/start', headers=TOKEN, json={}).json()['data']
+    assert (datetime.fromisoformat(started['ends_at']) - now[0]).total_seconds() == 15
