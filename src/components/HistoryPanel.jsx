@@ -56,16 +56,26 @@ export default function HistoryPanel() {
     <section className="history-panel" aria-labelledby="history-title">
       <div className="trends-head"><h2 id="history-title">歷史圖表</h2><div>保留最近 7 天</div></div>
       <form className="history-controls" onSubmit={submit}>
-        <label>指標<select value={metric} onChange={(event) => setMetric(event.target.value)}>
-          {METRICS.map(({ field, label }) => <option key={field} value={field}>{label}</option>)}
-        </select></label>
-        <label>時間範圍<select value={range} onChange={(event) => setRange(event.target.value)}>
-          <option value="900000">最近 15 分鐘</option>
-          <option value="3600000">最近 1 小時</option>
-          <option value={DAY}>最近 24 小時</option>
-          <option value={7 * DAY}>最近 7 天</option>
-          <option value="custom">自訂起訖時間</option>
-        </select></label>
+        <label>
+          指標
+          <span className="select-field">
+            <select value={metric} onChange={(event) => setMetric(event.target.value)}>
+              {METRICS.map(({ field, label }) => <option key={field} value={field}>{label}</option>)}
+            </select>
+          </span>
+        </label>
+        <label>
+          時間範圍
+          <span className="select-field">
+            <select value={range} onChange={(event) => setRange(event.target.value)}>
+              <option value="900000">最近 15 分鐘</option>
+              <option value="3600000">最近 1 小時</option>
+              <option value={DAY}>最近 24 小時</option>
+              <option value={7 * DAY}>最近 7 天</option>
+              <option value="custom">自訂起訖時間</option>
+            </select>
+          </span>
+        </label>
         {range === 'custom' && <>
           <label>開始<input type="datetime-local" value={start} onChange={(event) => setStart(event.target.value)} required /></label>
           <label>結束<input type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)} required /></label>
