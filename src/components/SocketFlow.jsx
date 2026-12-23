@@ -200,11 +200,13 @@ function ReportViewer({ reports, error, historyEnabled }) {
           {historyEnabled && (
             <label className="flow-select flow-report-range">
               <span>時間範圍</span>
-              <select value={range} onChange={(event) => selectRange(event.target.value)}>
-                <option value="live">即時</option>
-                {REPORT_WINDOWS.map(([seconds, label]) => <option key={seconds} value={seconds}>{label}</option>)}
-                <option value="custom">自訂起訖時間</option>
-              </select>
+              <span className="select-field">
+                <select value={range} onChange={(event) => selectRange(event.target.value)}>
+                  <option value="live">即時</option>
+                  {REPORT_WINDOWS.map(([seconds, label]) => <option key={seconds} value={seconds}>{label}</option>)}
+                  <option value="custom">自訂起訖時間</option>
+                </select>
+              </span>
             </label>
           )}
         </div>
@@ -323,11 +325,13 @@ export default function SocketFlow() {
             <ThemeButton theme={theme} onThemeChange={changeTheme} />
             <label className="flow-select">
               封包動畫
-              <select aria-label="封包動畫" value={motion} onChange={(event) => setMotion(event.target.value)}>
-                <option value="on">播放</option>
-                <option value="auto">跟隨系統</option>
-                <option value="off">關閉</option>
-              </select>
+              <span className="select-field">
+                <select aria-label="封包動畫" value={motion} onChange={(event) => setMotion(event.target.value)}>
+                  <option value="on">播放</option>
+                  <option value="auto">跟隨系統</option>
+                  <option value="off">關閉</option>
+                </select>
+              </span>
             </label>
             <div className={`flow-status${live && !error && !data?.mock ? ' live' : ''}`}>
               <i aria-hidden="true" />{status}

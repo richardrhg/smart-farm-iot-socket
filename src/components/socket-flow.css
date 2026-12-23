@@ -21,34 +21,19 @@
 .flow-header p, .flow-note { margin: 0; color: var(--sub); font-size: 14px; line-height: 1.6; }
 .flow-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .flow-controls .btn-icon { width: 40px; height: 40px; flex: none; }
-.flow-select { display: flex; position: relative; align-items: center; gap: 8px; min-width: 0; color: var(--sub); font-size: 13px; white-space: nowrap; }
-.flow-select::after {
-  position: absolute;
-  inset-inline-end: 12px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border: solid var(--sub);
-  border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-70%) rotate(45deg);
-  pointer-events: none;
-  content: '';
-}
-.flow-select select {
-  appearance: none;
-  box-sizing: border-box;
+.flow-select {
+  --select-height: 40px;
+  --select-border: var(--btn-border);
+  --select-radius: 8px;
+  --select-bg: var(--card);
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  height: 40px;
-  padding-inline: 10px 28px;
-  border: 1px solid var(--btn-border);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
+  color: var(--sub);
+  font-size: 13px;
+  white-space: nowrap;
 }
-.flow-select select:focus:not(:focus-visible) { outline: none; }
-.flow-select select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .flow-status {
   display: inline-flex;
   align-items: center;
@@ -247,14 +232,8 @@
 @media (max-width: 350px) {
   .flow-controls { gap: 6px; }
   .flow-select, .flow-status { font-size: 12px; }
-  .flow-select select { padding-inline: 8px 24px; }
-  .flow-select::after { inset-inline-end: 10px; }
   .flow-report-heading h2 { font-size: 18px; }
   .flow-status { padding-inline: 8px; }
-}
-@media (forced-colors: active) {
-  .flow-select::after { display: none; }
-  .flow-select select { appearance: auto; padding-inline-end: 10px; }
 }
 .flow-edge-live .flow-track { background: color-mix(in srgb, currentColor 45%, var(--line)); }
 .flow-page[data-flow-motion='off'] .flow-pulse { display: none; }
