@@ -15,5 +15,5 @@ export const PRESENT = {
   deploy,
   // 開場動畫檔，放在 public/present/ 底下。
   openingVideo: '/present/opening.mp4',
-  voteSeconds: Math.min(120, Math.max(5, Number(q.get('seconds')) || 30)),
+  voteSeconds: Math.min(120, Math.max(5, Number(q.get('seconds')) || 15)),
 };
