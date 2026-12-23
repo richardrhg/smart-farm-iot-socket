@@ -7,6 +7,7 @@ LiveFeed streams votes, reports, alerts and push notices to the big screen (SSE)
 """
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -362,6 +363,24 @@ async def event_stream(feed, engine, request=None, heartbeat=HEARTBEAT_SECONDS):
                 yield ': ping\n\n'
     finally:
         feed.unsubscribe(q)
+
+
+def private_ip(value):
+    """Only private or loopback addresses are shown; anything else is withheld."""
+    try:
+        ip = ipaddress.ip_address(value)
+    except (TypeError, ValueError):
+        return None
+    ip = getattr(ip, 'ipv4_mapped', None) or ip
+    return str(ip) if ip.is_private or ip.is_loopback else None
+
+
+@router.get('/network')
+async def network(request: Request):
+    """Addresses of the live TCP 5050 link for the presentation's network-layer label."""
+    client, server = request.app.state.service.tcp_addresses or (None, None)
+    # Inside a container the socket's own address is the container's; HOST_IP is the host's.
+    return ok(dict(client_ip=private_ip(client), server_ip=private_ip(os.getenv('HOST_IP') or server)))
 
 
 @router.get('/events')

@@ -31,6 +31,7 @@ class Service:
         self.scenario = ScenarioState(clock(), settings.mode == 'demo' and bool(settings.demo_control_token))
         # Called with (record, reply data) after each accepted REPORT_DATA reply is written.
         self.report_listeners = []
+        self.tcp_addresses = None  # (client, server) of the last accepted TCP report
 
     def registered(self, device_id):
         if not isinstance(device_id, str) or device_id not in DEVICES:
