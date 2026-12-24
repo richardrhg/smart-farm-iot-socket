@@ -26,11 +26,11 @@ export const STEPS = [
     // 0 獨立架構頁（AWS 時再分四區放大，接網路流量圖），1–5 送出，6–10 接收，11 對照手機投票
     sub: 12,
     zoomNotes: [
-      'VPC 裡分公有和私有子網路。觀眾從 IGW 進 ALB，再到 Server EC2 的 nginx。兩台 EC2 沒有公有 IP，只能經 NAT 出去。Client 用 TCP 5050 上報給 Server。',
+      'VPC 裡分公有和私有子網路。觀眾先用 HTTPS 連到 Cloudflare，再轉送經 IGW 進 ALB，到 Server EC2 的 nginx。兩台 EC2 沒有公有 IP，只能經 NAT 出去。Client 用 TCP 5050 上報給 Server。',
       '部署由 farm.sh 執行：CloudFormation 建兩個 stack，原始碼放 S3，CodeBuild 建 ARM64 映像推到 ECR，EC2 開機時經 NAT 拉映像。',
       'Client 用 X.509 憑證以 MQTT/TLS 8883 連 IoT Core，每 10 秒送遙測摘要，並透過 Device Shadow 接收幫浦指令。',
-      'IoT Rule 把遙測寫進 DynamoDB，同時交給 Lambda 判斷警示，寫入警示表並以 SNS 通知，失敗事件進 SQS。機密在 Parameter Store，只用 SSM 管理主機。',
-      '接著看實際的網路流量，照 farm.yaml 的路由表和 Security Group。① 觀眾從網際網路經 IGW 到 ALB 的 80 埠，Server 只收 ALB 的 SG，nginx 再把 /api 轉給 FastAPI。② 作業本體：Client EC2 用 TCP 5050 連 Server EC2 的私有 IP，走 VPC 內部路由，不經 NAT。③ Client 經 NAT 出 IGW，用 MQTT over TLS 8883 和 X.509 憑證連 IoT Core，IoT Rule 寫進 DynamoDB。④ IoT Rule 呼叫 Lambda 判斷警示，寫警示表並以 SNS 寄信，失敗事件進 SQS，這段都在 AWS 內部。',
+      'IoT Rule 把遙測寫進 DynamoDB，同時交給 Lambda 判斷警示，寫入警示表，再透過 SNS 和 Telegram 通知，失敗事件進 SQS。機密在 Parameter Store，只用 SSM 管理主機。',
+      '接著看實際的網路流量，照 farm.yaml 的路由表和 Security Group。① 觀眾用 HTTPS 443 連到 Cloudflare，Cloudflare 再用 HTTP 經 IGW 轉到 ALB 的 80 埠，Server 只收 ALB 的 SG，nginx 再把 /api 轉給 FastAPI。② 作業本體：Client EC2 用 TCP 5050 連 Server EC2 的私有 IP，走 VPC 內部路由，不經 NAT。③ Client 經 NAT 出 IGW，用 MQTT over TLS 8883 和 X.509 憑證連 IoT Core，IoT Rule 寫進 DynamoDB。④ IoT Rule 呼叫 Lambda 判斷警示，寫警示表、發布到 SNS，並由 Lambda 發 Telegram，失敗事件進 SQS，這段不經過我們的 VPC。',
     ],
     notes: [
       '點「最後接收」，看土壤探針的讀數如何從 Client A 送到伺服器。',
