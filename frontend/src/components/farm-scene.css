@@ -1,0 +1,125 @@
+.farm-map[data-profile='rain'] > img { filter: brightness(.74) saturate(.72); }
+.farm-map[data-profile='drought'] > img { filter: sepia(.62) saturate(.64); }
+.farm-effect { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.farm-scene-transition {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 26%, #ecf8ff52 50%, transparent 72%);
+  opacity: 0;
+  pointer-events: none;
+  animation: farm-scene-sweep .65s ease-out;
+}
+@keyframes farm-scene-sweep {
+  from { opacity: 0; transform: translateX(-64%); }
+  34% { opacity: .8; }
+  to { opacity: 0; transform: translateX(64%); }
+}
+
+.farm-rain { background: linear-gradient(165deg, #243d645e, #587d9a1a 72%); }
+.farm-rain i {
+  position: absolute;
+  top: 28%;
+  width: 2px;
+  height: clamp(16px, 9%, 50px);
+  border-radius: 999px;
+  background: linear-gradient(transparent, #d2eeff);
+  opacity: .7;
+  transform: rotate(16deg);
+  animation: farm-rain-drop linear infinite;
+}
+.farm-rain i:nth-child(even) { top: 62%; height: clamp(12px, 6%, 36px); opacity: .5; }
+@keyframes farm-rain-drop {
+  0% { top: -12%; opacity: 0; transform: translateX(24px) rotate(16deg); }
+  14%, 84% { opacity: .82; }
+  100% { top: 105%; opacity: 0; transform: translateX(-28px) rotate(16deg); }
+}
+
+.farm-heat {
+  background: radial-gradient(ellipse at 88% 6%, #ffdf94af, #ea903645 51%, #b0602420 78%);
+  transform-origin: 88% 6%;
+  animation: farm-heat-wave 2.8s ease-in-out infinite alternate;
+}
+@keyframes farm-heat-wave {
+  from { opacity: .5; transform: scale(1); }
+  to { opacity: .98; transform: scale(1.12); }
+}
+
+.farm-watering { background: radial-gradient(ellipse at 35% 52%, #6ad9f852, transparent 25%); }
+.farm-watercourse i {
+  position: absolute;
+  height: 4px;
+  border-radius: 999px;
+  background: #b4e2f3;
+  opacity: .39;
+  box-shadow: 0 0 0 1px #184250c9;
+}
+/* From the tank to the crop rows, turning along the path in the photo. */
+.farm-watercourse i:nth-child(1) { top: 78%; left: 54%; width: 17%; }
+.farm-watercourse i:nth-child(2) { top: 52%; left: 54%; width: 4px; height: calc(26% + 2px); }
+.farm-watercourse i:nth-child(3) { top: 52%; left: 34%; width: calc(20% + 2px); }
+.farm-watering[data-pumping='true'] .farm-watercourse i {
+  background: repeating-linear-gradient(to right, #edfbff 0 7px, #42c7ff 7px 18px);
+  background-size: 18px 100%;
+  box-shadow: 0 0 0 1px #146283, 0 0 10px #5ccdffe0;
+  opacity: 1;
+  animation: farm-flow-left .45s linear infinite;
+}
+.farm-watering[data-pumping='true'] .farm-watercourse i:nth-child(2) {
+  background-image: repeating-linear-gradient(to bottom, #edfbff 0 7px, #42c7ff 7px 18px);
+  background-size: 100% 18px;
+  animation-name: farm-flow-up;
+}
+@keyframes farm-flow-left { to { background-position-x: -18px; } }
+@keyframes farm-flow-up { to { background-position-y: -18px; } }
+
+.farm-ripples i {
+  position: absolute;
+  left: 34%;
+  top: 52%;
+  width: 14%;
+  aspect-ratio: 2;
+  border: 2px solid #c9f3ff;
+  border-radius: 50%;
+  box-shadow: 0 0 10px #46bde8bd;
+  opacity: .6;
+  transform: translate(-50%, -50%);
+  animation: farm-water-ripple 1.55s ease-out infinite;
+}
+.farm-ripples i:nth-child(2) { animation-delay: -.52s; }
+.farm-ripples i:nth-child(3) { animation-delay: -1.04s; }
+@keyframes farm-water-ripple {
+  from { transform: translate(-50%, -50%) scale(.4); opacity: .95; }
+  to { transform: translate(-50%, -50%) scale(2.35); opacity: 0; }
+}
+
+.farm-scene-note {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 50%;
+  max-width: calc(100% - 20px);
+  padding: 5px 10px;
+  border: 1px solid #ffffff54;
+  border-radius: 999px;
+  background: #15242de8;
+  color: #fff;
+  font-size: clamp(10px, 1.45vw, 13px);
+  font-weight: 650;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.farm-map[data-scenario='disconnect'] .farm-marker:is([data-device='rain-01'], [data-device='irrigation-01']) {
+  border-color: #ffca8e;
+  animation: farm-disconnect-signal 1.6s ease-out infinite;
+}
+.farm-map[data-scenario='disconnect'] .farm-marker.inactive:is([data-device='rain-01'], [data-device='irrigation-01']) {
+  background: #e8ebef;
+  border-color: #e8ebef;
+  animation: none;
+}
+@keyframes farm-disconnect-signal {
+  from { box-shadow: 0 0 0 2px #ffb567d9; }
+  to { box-shadow: 0 0 0 13px #ffb56700; }
+}
