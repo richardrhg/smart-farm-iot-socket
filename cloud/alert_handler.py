@@ -3,8 +3,9 @@
 Delivery is at-least-once: SNS and DynamoDB are not one transaction, and Lambda
 retries a failed invocation, so a rare duplicate Email is possible. Suppression
 state is saved only after SNS accepts the message, so a failed send is retried.
-Telegram is sent once after that, best effort: its failure is logged and never
-blocks or repeats the Email.
+Telegram is sent after that with a few quick retries, best effort: a final
+failure is logged and never blocks or repeats the Email. A retry after a lost
+reply can, rarely, repeat the message.
 """
 import json
 import os
@@ -33,6 +34,7 @@ READINGS = {
     'rainfall_rate': ('降雨強度', ' mm/h'), 'rainfall_past_hour': ('過去一小時雨量', ' mm'),
     'tank_level': ('水箱水位', '%'), 'flow_rate': ('流量', ' L/min'), 'pump_on': ('幫浦', ''),
 }
+TELEGRAM_TIMEOUTS = (4, 6, 8)  # seconds per attempt; must fit the Lambda timeout in farm.yaml
 TAIPEI = timezone(timedelta(hours=8))
 
 
@@ -82,6 +84,20 @@ def describe_readings(readings):
     return lines
 
 
+def post_telegram(request):
+    for attempt, timeout in enumerate(TELEGRAM_TIMEOUTS, 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout):
+                return
+        except OSError as exc:  # includes URLError, HTTPError and timeouts
+            status = getattr(exc, 'code', None)
+            permanent = status is not None and status != 429 and status < 500
+            if permanent or attempt == len(TELEGRAM_TIMEOUTS):
+                raise
+            print(json.dumps({'telegram_retry': attempt, 'reason': status or type(exc).__name__}))
+            time.sleep(attempt)
+
+
 def send_telegram(device, kind, summary, timestamp, readings, offline):
     """Best effort. Never log the exception text or URL: the URL contains the bot token."""
     name = os.environ.get('TELEGRAM_PARAMETER')
@@ -100,8 +116,7 @@ def send_telegram(device, kind, summary, timestamp, readings, offline):
             f"https://api.telegram.org/bot{target['token']}/sendMessage",
             json.dumps({'chat_id': target['chat_id'], 'text': text}).encode(),
             {'Content-Type': 'application/json'})
-        with urllib.request.urlopen(request, timeout=3):
-            pass
+        post_telegram(request)
     except ClientError as exc:
         code = exc.response['Error']['Code']
         if code != 'ParameterNotFound':  # not set up is a normal state

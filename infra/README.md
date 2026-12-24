@@ -95,7 +95,7 @@ infra/farm.sh outputs    # Url、Instance ID、資料表名稱等
 1. 用 @BotFather 建立機器人，加進群組後在群組傳 `/start@機器人帳號`（或私訊它 `/start`）。
 2. 執行 `infra/farm.sh telegram`，貼上 token（不會顯示）、選聊天室，會收到測試訊息。
 
-token 與聊天室以 SecureString 存在 SSM `/smart-farm/alerts/telegram`，不進 Git、日誌或 CloudFormation。設定後立即生效，不用重新部署。每次警示變化只嘗試一次，失敗記在 Lambda 日誌，不影響 Email。`destroy` 會一併刪除，重新部署後要再設定一次。
+token 與聊天室以 SecureString 存在 SSM `/smart-farm/alerts/telegram`，不進 Git、日誌或 CloudFormation。設定後立即生效，不用重新部署。連線失敗會自動重試，最多試 3 次，仍失敗才記在 Lambda 日誌，不影響 Email。`destroy` 會一併刪除，重新部署後要再設定一次。
 
 ### HTTPS（選用，Cloudflare Workers）
 
