@@ -1,0 +1,26 @@
+services:
+  web:
+    build: .
+    ports:
+      - "8080:80"
+    environment:
+      # 預設接 mock；要接真後端時在 .env 設 API_UPSTREAM（見 README）
+      API_UPSTREAM: ${API_UPSTREAM:-http://mock:8000}
+    extra_hosts:
+      # 讓 Linux（EC2）上的容器也能用 host.docker.internal 連到主機
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - mock
+    restart: unless-stopped
+
+  mock:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./mock:/app:ro
+    command: ["node", "server.js"]
+    environment:
+      SCENARIO: ${SCENARIO:-normal}
+    ports:
+      - "8000:8000"
+    restart: unless-stopped

@@ -1,0 +1,43 @@
+# 前後端介面約定 v0.1
+
+HTTP 前綴 `/api/v1`，JSON、UTF-8、ISO 8601 含時區。
+
+| 方法 | 路徑 | 用途 |
+|---|---|---|
+| GET | /health | API 健康狀態 |
+| GET | /dashboard | 首頁所有資料，每 5 秒輪詢 |
+| GET | /devices | 所有設備 |
+| GET | /devices/{device_id} | 單一設備 |
+| GET | /alerts | 目前警示（選做） |
+| GET | /reports?limit=10 | 最近有效上報（選做） |
+
+成功格式：`{"success": true, "data": {}}`。
+錯誤格式：`{"success": false, "error": {"code": "DEVICE_NOT_FOUND", "message": "找不到指定設備"}}`。
+
+設備包含 field_id、device_id、device_name、device_type、status、reported_at、received_at、readings、alert_codes。
+status 為 online、offline、never_reported。未上報的 readings 與時間為 null，不可顯示為 0。
+
+設備：soil-01、weather-01（Client A）；rain-01、irrigation-01（Client B）。
+
+讀數：
+- soil：soil_moisture (%)、soil_temperature (°C)。
+- weather：air_temperature (°C)、relative_humidity (%)。
+- rain：rainfall_rate (mm/h)。
+- irrigation：tank_level (%)、pump_on (boolean)、flow_rate (L/min)。
+
+dashboard 包含 field_id、field_name、mode、refresh_interval_seconds、offline_timeout_seconds、server_time、latest_report_at、summary、devices、alerts。
+summary 包含 total_devices、online_devices、alert_count。
+
+## Socket 介面
+
+私有 IP、TCP 5050，每行一筆 JSON。request_id 用來對應請求與回覆。
+
+```json
+{"request_id":"demo-001","action":"REPORT_DATA","field_id":"field-01","device_id":"soil-01","timestamp":"2026-11-20T14:30:00+08:00","data":{"soil_moisture":18,"soil_temperature":26}}
+```
+
+```json
+{"request_id":"demo-002","action":"GET_STATUS","device_id":"soil-01"}
+```
+
+Socket 與 HTTP 共用同一份設備狀態。Socket 不屬於 HTTP API。

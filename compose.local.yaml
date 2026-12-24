@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_DB: farm
+      POSTGRES_USER: farm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - farm-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U farm -d farm']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  server:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://farm:${POSTGRES_PASSWORD}@postgres/farm
+      DEMO_CONTROL_TOKEN: ${DEMO_CONTROL_TOKEN:?Set DEMO_CONTROL_TOKEN}
+      IOT_ENDPOINT: ${IOT_ENDPOINT:-}
+      AWS_REGION: us-east-1
+      PUMP_THING: ${PUMP_THING:-irrigation-01}
+      TELEMETRY_TABLE: ${TELEMETRY_TABLE:-}
+      ALERTS_TABLE: ${ALERTS_TABLE:-}
+    ports:
+      - '127.0.0.1:8000:8000'
+      - '127.0.0.1:5050:5050'
+    depends_on:
+      postgres:
+        condition: service_healthy
+  client_a:
+    build:
+      context: .
+      dockerfile: clients/Dockerfile
+    command: [--host, server, --client, a, --interval, '1', --source, '${WEATHER_SOURCE:-simulated}']
+    environment: &client-environment
+      SCENARIO_URL: http://server:8000/api/v1/scenario
+      CWA_API_KEY: ${CWA_API_KEY:-}
+      CWA_COUNTY: 雲林縣
+    depends_on: [server]
+    restart: unless-stopped
+  client_b:
+    build:
+      context: .
+      dockerfile: clients/Dockerfile
+    command: [--host, server, --client, b, --interval, '1', --source, '${WEATHER_SOURCE:-simulated}']
+    environment: *client-environment
+    depends_on: [server]
+    restart: unless-stopped
+  web:
+    build: ./frontend
+    ports: ['8080:80']
+    environment:
+      API_UPSTREAM: http://server:8000
+      DEMO_CONTROL_TOKEN: ${DEMO_CONTROL_TOKEN}
+    depends_on: [server]
+volumes:
+  farm-data:
