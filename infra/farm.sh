@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smart Farm AWS tooling: check | plan | build | deploy | verify | outputs | telegram | destroy
+# Smart Farm AWS tooling: check | plan | build | deploy | verify | outputs | telegram | https | destroy
 # Never prints secrets. Billable steps (build, deploy) ask for confirmation unless FARM_CONFIRM=yes.
 set -euo pipefail
 
@@ -360,6 +360,11 @@ cmd_telegram() {
   say "Saved encrypted in SSM (/$PREFIX/alerts/telegram)"
 }
 
+cmd_https() {  # publish the Cloudflare Worker that serves the ALB over HTTPS
+  local url; url=$(stack_output "$APP_STACK" Url) && [ -n "$url" ] || die "no $APP_STACK Url; log in and deploy first"
+  WRANGLER_SEND_METRICS=false npx -y wrangler@4 deploy -c "$HERE/cloudflare/wrangler.toml" --name "$PREFIX" --var "UPSTREAM:$url"
+}
+
 cmd_destroy() {
   confirm "Delete stacks $APP_STACK and $BUILD_STACK, ECR images, artifacts, logs and /$PREFIX/* secrets. Data is not recoverable."
   CERT_IDS=""
@@ -384,6 +389,7 @@ cmd_destroy() {
   local names; names=$(aws ssm get-parameters-by-path --path "/$PREFIX" --recursive --query 'Parameters[].Name' --output text)
   [ -n "$names" ] && aws ssm delete-parameters --names $names >/dev/null
   rm -f "$STATE"/client-*.csr "$STATE/parameters.json"
+  echo "If you published the HTTPS address, remove it too: npx wrangler@4 delete --name $PREFIX"
   cmd_leftovers
 }
 
@@ -403,6 +409,6 @@ cmd_leftovers() {
 }
 
 case "${1:-}" in
-  check|plan|build|deploy|verify|outputs|telegram|destroy|leftovers) "cmd_$1" ;;
-  *) echo "usage: $0 {check|plan|build|deploy|verify|outputs|telegram|destroy|leftovers}"; exit 2 ;;
+  check|plan|build|deploy|verify|outputs|telegram|https|destroy|leftovers) "cmd_$1" ;;
+  *) echo "usage: $0 {check|plan|build|deploy|verify|outputs|telegram|https|destroy|leftovers}"; exit 2 ;;
 esac

@@ -6,7 +6,7 @@
 |---|---|
 | `build.yaml` | stack `smart-farm-build`：3 個 ECR repo（tag 不可變、刪 stack 時自動清空）、存放原始碼與 Lambda 的 S3 bucket、ARM64 CodeBuild |
 | `farm.yaml` | stack `smart-farm`：VPC、ALB、NAT、私有 EC2、IAM、SSM、IoT Core、DynamoDB、Lambda、SNS、CloudWatch、Flow Logs |
-| `farm.sh` | `check` / `plan` / `build` / `deploy` / `verify` / `outputs` / `telegram` / `destroy` / `leftovers` |
+| `farm.sh` | `check` / `plan` / `build` / `deploy` / `verify` / `outputs` / `telegram` / `https` / `destroy` / `leftovers` |
 | `telegram_setup.py` | `farm.sh telegram` 用：輸入 bot token、選聊天室、發測試訊息 |
 
 ## 架構
@@ -96,6 +96,15 @@ infra/farm.sh outputs    # Url、Instance ID、資料表名稱等
 2. 執行 `infra/farm.sh telegram`，貼上 token（不會顯示）、選聊天室，會收到測試訊息。
 
 token 與聊天室以 SecureString 存在 SSM `/smart-farm/alerts/telegram`，不進 Git、日誌或 CloudFormation。設定後立即生效，不用重新部署。每次警示變化只嘗試一次，失敗記在 Lambda 日誌，不影響 Email。`destroy` 會一併刪除，重新部署後要再設定一次。
+
+### HTTPS（選用，Cloudflare Workers）
+
+```bash
+npx wrangler@4 login      # 第一次才需要
+infra/farm.sh https       # 發布後印出 https://smart-farm.<帳號>.workers.dev
+```
+
+Worker（`cloudflare/worker.js`）提供 HTTPS，再轉送到 ALB；不用網域，也不改 AWS。Cloudflare 到 ALB 仍是 HTTP，原本的 HTTP 網址也照樣開放。免費方案每天 100,000 次請求，儀表板每秒輪詢，不看時請關分頁。ALB 重建後網址會變，要重跑一次。移除：`npx wrangler@4 delete --name smart-farm`。
 
 ### verify 檢查項目
 
