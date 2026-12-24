@@ -48,7 +48,7 @@ services:
     depends_on: [server]
     restart: unless-stopped
   web:
-    build: ../smart-farm-iot-socket-frontend-aws
+    build: ./frontend
     ports: ['8080:80']
     environment:
       API_UPSTREAM: http://server:8000

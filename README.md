@@ -1,16 +1,20 @@
 # 智慧農田 IoT 設備模擬與監測平台
 
-第一次作業以兩台 EC2、兩個 Docker 模擬 Client，展示 TCP 資料上報、狀態查詢與網頁監測。
+以程式模擬土壤、氣象、雨量與灌溉四類設備，透過自訂 TCP 協定上報到 Server，提供網頁監測、警示、幫浦遠端控制與手機投票。可在本機執行，也可部署到 AWS。
 
-## 分支與完成狀態
+## 目錄
 
-- `main`：共同規格與穩定整合版本。
-- `Backend`：已實作 Python HTTP API、TCP Socket、模擬 Client、Docker 設定與整合測試。
-- `Frontend`：前端開發分支，目前只有共同文件，監測頁面尚未實作。
+| 目錄 | 內容 |
+|---|---|
+| `app/` | HTTP API、TCP Socket Server、資料保存、情境與投票 |
+| `clients/` | 模擬設備（TCP 上報、MQTT 摘要） |
+| `cloud/` | AWS Lambda 警示處理與 Telegram 通知 |
+| `live/` | 手機投票頁 |
+| `frontend/` | React 監測網頁與簡報模式，說明見 [frontend/README.md](frontend/README.md) |
+| `infra/` | AWS 與 Cloudflare 部署，說明見 [infra/README.md](infra/README.md) |
+| `tests/`、`docs/` | 自動化測試、API 約定與規劃文件 |
 
-各分支統一使用根目錄這份 README。程式依角色保留在各自分支，透過 Pull Request 合併至 main。
-以下後端啟動指令請先切換至 `Backend` 分支執行；切換前先提交或保存自己的修改。
-Docker 建置與兩台 EC2 部署尚未驗證。
+`main` 是整合後的完整版本，之後請從 `main` 開分支、用 Pull Request 合併回來。`Backend` 與 `Frontend` 是整合前的開發分支，保留作為紀錄。
 
 ## 系統架構
 
@@ -19,10 +23,10 @@ Client A／B → TCP 5050 → Socket Server → PostgreSQL → HTTP 8000 Web API
 - Client A：土壤、氣象；Client B：雨量、灌溉。
 - Server：上報驗證、最新讀數、警示、在線判定、HTTP 查詢。
 - 整合展示使用 PostgreSQL 保存逐筆上報。近期上報 API 最多回傳 100 筆，歷史查詢可跨最近 7 天。
-- AWS IoT Core、MQTT 與跨主機正式部署列為後續擴充。
+- 部署到 AWS 時，Client 另以 MQTT 將摘要送到 IoT Core，並可遠端控制幫浦。
 - 模擬土壤和水箱預設每秒取樣，採用課堂近似模型。氣象署觀測每 10 分鐘查詢一次。
 
-## 後端目錄（Backend 分支）
+## 後端目錄
 
 ```text
 app/                    # API、Socket、共用狀態與驗證
@@ -45,7 +49,6 @@ README.md
 使用 Python 3.12，在專案根目錄執行：
 
 ```sh
-git switch Backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -102,12 +105,12 @@ python -m clients.sim_client --host 127.0.0.1 --invalid
 | GET | /alerts | 目前警示 |
 | GET | /reports?limit=10 | 最近有效上報紀錄 |
 
-`docs/openapi.json` 位於 Backend 分支，可匯入 Swagger Editor。共同介面約定見 [docs/api-contract.md](docs/api-contract.md)。
+`docs/openapi.json` 可匯入 Swagger Editor。共同介面約定見 [docs/api-contract.md](docs/api-contract.md)。
 成功格式為 `{"success":true,"data":{}}`；錯誤格式為 `{"success":false,"error":{"code":"...","message":"..."}}`。
 
-## 前端 Monitor 規劃
+## 前端畫面
 
-前端框架由前端負責人決定，檔案於 Frontend 分支根目錄建立，不保留空的 frontend 資料夾。
+前端使用 React 與 Vite，程式在 `frontend/`。
 
 - 頂部：農田名稱、在線設備數、警示數、最後更新時間。
 - 四類卡片：土壤含水率/溫度、氣溫/濕度、雨量、水位/幫浦/流量。
@@ -121,13 +124,15 @@ python -m clients.sim_client --host 127.0.0.1 --invalid
 
 ## Docker 與 EC2
 
-Server EC2，在 Backend 分支根目錄：
+完整的 AWS 部署見 [infra/README.md](infra/README.md)。以下是用 Docker Compose 手動在兩台主機執行的方式。
+
+Server 主機，在專案根目錄：
 
 ```sh
 docker compose -f compose.server.yaml up --build -d
 ```
 
-Client EC2，在 Backend 分支根目錄，將範例 IP 換成 Server 私有 IP：
+Client 主機，在專案根目錄，將範例 IP 換成 Server 私有 IP：
 
 ```sh
 export SERVER_HOST=10.0.1.10
@@ -140,7 +145,7 @@ Server TCP 5050 僅允許 Client EC2 Security Group 連入；HTTP 8000 開放給
 
 ## 測試
 
-在 Backend 分支根目錄：
+在專案根目錄：
 
 ```sh
 pip install -r requirements-dev.lock

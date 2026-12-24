@@ -5,7 +5,7 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 BACKEND=$(cd "$HERE/.." && pwd)
-FRONTEND=${FRONTEND_DIR:-$(cd "$BACKEND/../smart-farm-iot-socket-frontend-aws" 2>/dev/null && pwd || echo "")}
+FRONTEND=${FRONTEND_DIR:-$(cd "$BACKEND/frontend" 2>/dev/null && pwd || echo "")}
 PREFIX=${FARM_PREFIX:-smart-farm}
 export AWS_REGION=${AWS_REGION:-us-east-1} AWS_DEFAULT_REGION=${AWS_REGION:-us-east-1}
 BUILD_STACK="$PREFIX-build"
@@ -27,7 +27,7 @@ stack_status() { aws cloudformation describe-stacks --stack-name "$1" --query 'S
 stack_output() { aws cloudformation describe-stacks --stack-name "$1" --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
 
 image_tag() {
-  [ -n "$FRONTEND" ] || die "frontend worktree not found; set FRONTEND_DIR"
+  [ -n "$FRONTEND" ] || die "frontend/ not found; set FRONTEND_DIR"
   # Last commit that changed an image input, so docs/infra commits do not force a rebuild.
   local backend frontend
   backend=$(git -C "$BACKEND" log -1 --format=%h --abbrev=8 -- app clients live requirements.txt Dockerfile .dockerignore)
@@ -148,7 +148,7 @@ cmd_build() {
   local work; work=$(mktemp -d)
   say "Packaging committed code (git archive HEAD; .env and untracked files are never included)"
   mkdir -p "$work/src"
-  git -C "$BACKEND" archive --format=tar --prefix=backend/ HEAD | tar -x -C "$work/src"
+  git -C "$BACKEND" archive --format=tar --prefix=backend/ HEAD -- . ':!frontend' | tar -x -C "$work/src"
   git -C "$FRONTEND" archive --format=tar --prefix=frontend/ HEAD | tar -x -C "$work/src"
   if find "$work/src" \( -name '.env' -o -name '*.pem' -o -name '*.key' \) | grep -q .; then die "secret-like file in archive"; fi
   (cd "$work/src" && zip -qr "$work/source.zip" .)

@@ -41,23 +41,16 @@ Client EC2（private，t4g.micro）
 
    帳號需要能建立 CloudFormation、IAM、EC2/VPC、IoT、DynamoDB、Lambda、SNS、SQS、ECR、CodeBuild、S3、SSM 資源。
 
-2. **前端 repo** 與後端放在同一層目錄（或設定 `FRONTEND_DIR`）：
-
-   ```
-   資訊網路/
-   ├─ smart-farm-iot-socket/                    後端（本 repo，分支 Backend）
-   └─ smart-farm-iot-socket-frontend-aws/       前端（同一個 GitHub repo，分支 Frontend）
-   ```
+2. 取得程式碼。前端在同一個 repo 的 `frontend/`，不用另外下載：
 
    ```bash
-   git clone -b Backend git@github.com:richardrhg/smart-farm-iot-socket.git smart-farm-iot-socket
+   git clone git@github.com:richardrhg/smart-farm-iot-socket.git
    cd smart-farm-iot-socket
-   git worktree add ../smart-farm-iot-socket-frontend-aws Frontend
    ```
 
 3. 本機需要 `git`、`openssl`、`python3`、`zip`、`curl`。**不需要 Docker**：映像檔在 CodeBuild（ARM64）上建置。
 
-4. 兩個 repo 的修改都要先 commit。`farm.sh` 只打包 `git archive HEAD`，`.env` 和未追蹤檔案不會進映像檔。
+4. 修改要先 commit。`farm.sh` 只打包 `git archive HEAD`，`.env` 和未追蹤檔案不會進映像檔。
 
 5. 該 region 的 VPC 數量要有空位（預設上限 5 個）。
 
@@ -86,7 +79,7 @@ infra/farm.sh outputs    # Url、Instance ID、資料表名稱等
 | `ALLOWED_CIDR` | `0.0.0.0/0` | 誰可以開網頁，例如 `ALLOWED_CIDR=140.112.0.0/16` |
 | `WEATHER_SOURCE` | `simulated` | `cwa` 時讀本機 `.env` 的 `CWA_API_KEY` 存進 SSM |
 | `SERVER_TYPE` / `CLIENT_TYPE` | `t4g.small` / `t4g.micro` | EC2 規格 |
-| `FRONTEND_DIR` | `../smart-farm-iot-socket-frontend-aws` | 前端 repo 位置 |
+| `FRONTEND_DIR` | `frontend/` | 前端位置，通常不用設定 |
 
 例：`ALERT_EMAIL=me@example.com infra/farm.sh deploy`
 
