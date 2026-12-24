@@ -1,0 +1,25 @@
+services:
+  client_a:
+    build:
+      context: .
+      dockerfile: clients/Dockerfile
+    command: ["--host", "${SERVER_HOST:?Set SERVER_HOST to Server EC2 private IP}", "--client", "a", "--source", "${WEATHER_SOURCE:-simulated}", "--interval", "${REPORT_INTERVAL:-1}"]
+    environment:
+      CWA_API_KEY: ${CWA_API_KEY:-}
+      CWA_COUNTY: ${CWA_COUNTY:-雲林縣}
+      CWA_STATION_ID: ${CWA_STATION_ID:-}
+      CWA_REFRESH_SECONDS: ${CWA_REFRESH_SECONDS:-600}
+      SCENARIO_URL: http://${SERVER_HOST}:8000/api/v1/scenario
+    restart: unless-stopped
+  client_b:
+    build:
+      context: .
+      dockerfile: clients/Dockerfile
+    command: ["--host", "${SERVER_HOST:?Set SERVER_HOST to Server EC2 private IP}", "--client", "b", "--source", "${WEATHER_SOURCE:-simulated}", "--interval", "${REPORT_INTERVAL:-1}"]
+    environment:
+      CWA_API_KEY: ${CWA_API_KEY:-}
+      CWA_COUNTY: ${CWA_COUNTY:-雲林縣}
+      CWA_STATION_ID: ${CWA_STATION_ID:-}
+      CWA_REFRESH_SECONDS: ${CWA_REFRESH_SECONDS:-600}
+      SCENARIO_URL: http://${SERVER_HOST}:8000/api/v1/scenario
+    restart: unless-stopped
