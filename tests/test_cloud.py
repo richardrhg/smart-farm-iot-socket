@@ -410,7 +410,7 @@ def test_lambda_handles_heavy_rain(alerts):
 @pytest.fixture
 def telegram(alerts, monkeypatch):
     from cloud import alert_handler
-    calls = SimpleNamespace(sent=[], error=None, missing=False)
+    calls = SimpleNamespace(sent=[], error=None, errors=[], missing=False)
     sns = alert_handler.boto3.client('sns')
 
     def get_parameter(**kwargs):
@@ -421,13 +421,15 @@ def telegram(alerts, monkeypatch):
 
     def urlopen(request, timeout):
         calls.sent.append((request.full_url, json.loads(request.data)))
-        if calls.error:
-            raise calls.error
+        error = calls.errors.pop(0) if calls.errors else calls.error
+        if error:
+            raise error
         return contextlib.nullcontext()
     monkeypatch.setenv('TELEGRAM_PARAMETER', '/smart-farm/alerts/telegram')
     monkeypatch.setattr(alert_handler.boto3, 'client',
                         lambda name, **_: SimpleNamespace(get_parameter=get_parameter) if name == 'ssm' else sns)
     monkeypatch.setattr(alert_handler.urllib.request, 'urlopen', urlopen)
+    monkeypatch.setattr(alert_handler.time, 'sleep', lambda _: None)
     return calls
 
 
@@ -450,7 +452,8 @@ def test_telegram_failure_keeps_email_and_hides_token(alerts, telegram, capsys):
         assert alerts.handle(alert(f'0{minute}:00', codes))['changed']
         assert not alerts.handle(alert(f'0{minute}:30', codes))['changed']
     out = capsys.readouterr().out
-    assert len(alerts.sns.sent) == len(telegram.sent) == 2
+    assert len(alerts.sns.sent) == 2
+    assert len(telegram.sent) == 3 + 1  # network errors are retried, a 403 is not
     assert 'telegram_failed' in out and '403' in out and 'SECRET' not in out
 
 
@@ -480,3 +483,11 @@ def test_telegram_shows_current_readings(alerts, telegram):
     assert low.endswith('目前數值：\n・土壤含水率：28.0%\n・土壤溫度：26.0°C')
     assert offline.endswith('離線前最後數值：\n・水箱水位：75.0%\n・流量：0.0 L/min\n・幫浦：關閉')
     assert '數值' not in recovered
+
+
+def test_telegram_retries_until_it_gets_through(alerts, telegram, capsys):
+    telegram.errors = [urllib.error.URLError('timed out'), TimeoutError()]
+    assert alerts.handle(alert('00:00', ['HEAVY_RAIN']))['changed']
+    out = capsys.readouterr().out
+    assert len(telegram.sent) == 3 and len(alerts.sns.sent) == 1
+    assert out.count('telegram_retry') == 2 and 'telegram_failed' not in out and 'SECRET' not in out
